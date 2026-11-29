@@ -180,6 +180,9 @@ router.post('/', async (req, res) => {
     if (!candidate) candidate = await Candidate.findOne({ phone });
     if (!candidate && email) candidate = await Candidate.findOne({ email });
     const fullName = submittedName || getCandidateNameValue(candidate) || '';
+    if (!fullName) {
+      return sendError(res, 400, 'fullName is required');
+    }
 
     const normalizedDestination = destinationCountry || preferredDestination || preferredDestinations || candidate?.destinationCountry || '';
     const normalizedDestinationPreferences = Array.isArray(destinationPreference)

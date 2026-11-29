@@ -128,4 +128,23 @@ describe('Candidate application persistence', () => {
       }),
     );
   });
+
+  test('rejects nameless applications instead of saving a marketplace placeholder', async () => {
+    Candidate.findOne.mockResolvedValue(null);
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/apply', applyRoutes);
+
+    const response = await request(app)
+      .post('/api/apply')
+      .send({ phone: '254700000008' });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({
+      success: false,
+      error: 'fullName is required',
+    });
+    expect(Candidate.create).not.toHaveBeenCalled();
+  });
 });

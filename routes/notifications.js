@@ -3,11 +3,14 @@ const router = express.Router();
 const { randomUUID } = require('crypto');
 const jwt = require('jsonwebtoken');
 const Notification = require('../models/Notification');
+const Candidate = require('../models/candidate');
 const { createNotification } = require('../utils/notificationHelper');
 const PushToken = require('../models/PushToken');
 const fcmService = require('../services/fcmService');
 const { authenticateToken } = require('../auth/middleware/authMiddleware');
 const { verifyToken } = require('../auth/services/authService');
+const { verifyEmployerToken } = require('../services/jwtService');
+const { verifyAdminToken } = require('../middleware/adminAuth');
 const employerAuth = require('../middleware/employerAuth');
 
 function authenticateNotificationStaff(req, res, next) {
@@ -39,7 +42,7 @@ function authenticateNotificationEmployer(req, res, next) {
   return employerAuth(req, res, next);
 }
 
-function authenticatePushRegistrant(req, res, next) {
+async function authenticatePushRegistrant(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) {
@@ -56,19 +59,81 @@ function authenticatePushRegistrant(req, res, next) {
       return next();
     }
   } catch (_) {
-    // Staff use the separate portal JWT secret.
+    // Other portals use their own signed access tokens.
+  }
+
+  try {
+    const candidateToken = jwt.verify(
+      token,
+      process.env.CANDIDATE_JWT_SECRET || 'candidate_secret_key',
+    );
+    if (candidateToken?.id) {
+      const candidate = await Candidate.findById(candidateToken.id)
+        .select('_id uniqueCode candidateId')
+        .lean();
+      if (candidate) {
+        req.pushRegistrant = {
+          userId: String(
+            candidate.uniqueCode || candidate.candidateId || candidate._id,
+          ).trim(),
+          userType: 'customer',
+        };
+        return next();
+      }
+    }
+  } catch (_) {
+    // Continue checking the remaining portal token types.
+  }
+
+  try {
+    const employer = verifyEmployerToken(token);
+    if (employer?.employerId) {
+      req.pushRegistrant = {
+        userId: String(employer.employerId).trim(),
+        userType: 'employer',
+      };
+      return next();
+    }
+  } catch (_) {
+    // Continue checking the remaining portal token types.
+  }
+
+  try {
+    const admin = verifyAdminToken(token);
+    if (admin?.username && admin?.role) {
+      req.pushRegistrant = {
+        userId: String(admin.username).trim().toLowerCase(),
+        userType: 'admin',
+      };
+      return next();
+    }
+  } catch (_) {
+    // Continue checking staff and agent tokens.
   }
 
   if (process.env.JWT_SECRET) {
     try {
       const staff = jwt.verify(token, process.env.JWT_SECRET);
       const email = String(staff.email || '').trim().toLowerCase();
-      if (email && staff.sub && staff.rank) {
+      if (email && staff.sub && staff.rank && staff.role !== 'agent') {
         req.pushRegistrant = { userId: email, userType: 'staff' };
         return next();
       }
     } catch (_) {
-      // Reject tokens that are not valid customer or staff credentials.
+      // Continue checking agent credentials.
+    }
+
+    try {
+      const agent = jwt.verify(token, process.env.JWT_SECRET);
+      if (agent?.sub && agent?.role === 'agent') {
+        req.pushRegistrant = {
+          userId: String(agent.sub).trim(),
+          userType: 'agent',
+        };
+        return next();
+      }
+    } catch (_) {
+      // Reject tokens that are not valid portal credentials.
     }
   }
 
@@ -332,13 +397,16 @@ router.post('/register-token', authenticatePushRegistrant, async (req, res) => {
     const registrant = req.pushRegistrant;
     const requestedUserType = String(userType || registrant.userType).trim().toLowerCase();
     const requestedUserId = String(userId).trim();
-    const matchesUser = registrant?.userType === 'staff'
+    const userTypeMatches = registrant.userType === 'customer'
+      ? ['candidate', 'customer'].includes(requestedUserType)
+      : requestedUserType === registrant.userType;
+    const matchesUser = ['staff', 'admin'].includes(registrant?.userType)
       ? registrant.userId === requestedUserId.toLowerCase()
       : registrant?.userId === requestedUserId;
     if (
       !registrant?.userId ||
       !matchesUser ||
-      (registrant.userType === 'staff' && requestedUserType !== 'staff')
+      !userTypeMatches
     ) {
       return res.status(403).json({ success: false, error: 'You can only register a device for your own account.' });
     }

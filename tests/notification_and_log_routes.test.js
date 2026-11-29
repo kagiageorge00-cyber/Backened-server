@@ -30,6 +30,10 @@ jest.mock('../models/Employer', () => ({
   findOne: jest.fn(),
 }));
 
+jest.mock('../models/candidate', () => ({
+  findById: jest.fn(),
+}));
+
 jest.mock('../services/fcmService', () => ({
   sendToTokens: jest.fn().mockResolvedValue({
     sent: 1,
@@ -49,6 +53,7 @@ jest.mock('../models/AdminAction', () => ({
 
 const PushToken = require('../models/PushToken');
 const Employer = require('../models/Employer');
+const Candidate = require('../models/candidate');
 const Notification = require('../models/Notification');
 const fcmService = require('../services/fcmService');
 const originalJwtSecret = process.env.JWT_SECRET;
@@ -87,6 +92,11 @@ describe('notification and audit endpoints', () => {
     jest.clearAllMocks();
     Employer.findOne.mockReturnValue({
       select: jest.fn().mockResolvedValue({ employerId: 'EMP-1' }),
+    });
+    Candidate.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      }),
     });
     Notification.find.mockReturnValue({
       sort: jest.fn().mockReturnThis(),
@@ -153,6 +163,44 @@ describe('notification and audit endpoints', () => {
     );
   });
 
+  it('registers the candidate portal token against its verified candidate ID', async () => {
+    Candidate.findById.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: 'candidate-mongo-id',
+          uniqueCode: 'CAND-PORTAL-1',
+        }),
+      }),
+    });
+    const accessToken = jwt.sign(
+      { id: 'candidate-mongo-id' },
+      process.env.CANDIDATE_JWT_SECRET || 'candidate_secret_key',
+    );
+    const res = await request(app)
+      .post('/api/notifications/register-token')
+      .set('Authorization', `Bearer ${accessToken}`)
+      .send({
+        userId: 'CAND-PORTAL-1',
+        userType: 'candidate',
+        token: 'candidate-portal-fcm-token',
+        platform: 'android',
+      });
+
+    expect(res.status).toBe(200);
+    expect(PushToken.findOneAndUpdate).toHaveBeenCalledWith(
+      { userId: 'CAND-PORTAL-1', token: 'candidate-portal-fcm-token' },
+      {
+        $set: expect.objectContaining({
+          userId: 'CAND-PORTAL-1',
+          userType: 'customer',
+          token: 'candidate-portal-fcm-token',
+          platform: 'android',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
   it('does not allow registering a push token for a different account', async () => {
     const accessToken = jwt.sign(
       { blissId: 'CAND-TEST-1', role: 'candidate' },
@@ -198,6 +246,52 @@ describe('notification and audit endpoints', () => {
           userType: 'staff',
           token: 'staff-fcm-test-token',
           platform: 'web',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
+  it.each([
+    ['employer', 'EMP-1', () => employerToken('EMP-1')],
+    [
+      'agent',
+      'AGENT-1',
+      () => jwt.sign({ sub: 'AGENT-1', role: 'agent' }, process.env.JWT_SECRET),
+    ],
+    [
+      'admin',
+      'admin@example.com',
+      () => jwt.sign(
+        { username: 'admin@example.com', role: 'administrator' },
+        process.env.ADMIN_JWT_SECRET || 'bliss-admin-dev-secret-change-me',
+      ),
+    ],
+  ])('registers a device for an authenticated %s account', async (
+    userType,
+    userId,
+    getToken,
+  ) => {
+    const res = await request(app)
+      .post('/api/notifications/register-token')
+      .set('Authorization', `Bearer ${getToken()}`)
+      .send({
+        userId,
+        userType,
+        token: `${userType}-fcm-token`,
+        platform: 'android',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(PushToken.findOneAndUpdate).toHaveBeenCalledWith(
+      { userId, token: `${userType}-fcm-token` },
+      {
+        $set: expect.objectContaining({
+          userId,
+          userType,
+          token: `${userType}-fcm-token`,
+          platform: 'android',
         }),
       },
       { upsert: true },

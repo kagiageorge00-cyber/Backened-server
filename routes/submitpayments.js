@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require('mongoose');
 const router = express.Router();
 
 const Payment = require("../models/Payment");
@@ -169,6 +170,7 @@ async function handleSubmitPayment(req, res) {
     } = req.body;
 
     const userId = userIdFromBody || user_id || phone || candidateId || candidate_id || email;
+    const submittedCandidateId = candidateId || candidate_id;
     const transactionKey = transactionCode || transactionId || transaction_id;
     const parsedAmount = typeof amount === 'string' ? amount.trim() : amount;
 
@@ -227,13 +229,29 @@ async function handleSubmitPayment(req, res) {
     // CREATE OR UPDATE CANDIDATE RECORD
     // ==========================
     try {
+      const candidateIdCriteria = [];
+      if (submittedCandidateId) {
+        candidateIdCriteria.push(
+          { candidateId: submittedCandidateId },
+          { uniqueCode: submittedCandidateId },
+        );
+        if (mongoose.Types.ObjectId.isValid(submittedCandidateId)) {
+          candidateIdCriteria.push({ _id: submittedCandidateId });
+        }
+      }
+
+      let candidate = candidateIdCriteria.length
+        ? await Candidate.findOne({ $or: candidateIdCriteria })
+        : null;
       const lookupCriteria = [];
       if (userId) lookupCriteria.push({ phone: userId });
       if (email) lookupCriteria.push({ email });
       lookupCriteria.push({ uniqueCode: userId });
       lookupCriteria.push({ candidateId: userId });
 
-      let candidate = await Candidate.findOne({ $or: lookupCriteria });
+      if (!candidate) {
+        candidate = await Candidate.findOne({ $or: lookupCriteria });
+      }
       const ensuredReference = ensureCandidateReference(candidate);
       if (candidate && ensuredReference && !candidate.candidateId) {
         candidate.candidateId = ensuredReference;
@@ -282,7 +300,8 @@ async function handleSubmitPayment(req, res) {
           },
           paymentId: payment._id,
         });
-          candidate.candidateId = candidate._id ? candidate._id.toString() : candidate.candidateId;
+          candidate.candidateId = submittedCandidateId || candidate.candidateId ||
+            (candidate._id ? candidate._id.toString() : null);
           candidate.profileCompletion = calculateProfileCompletion(candidate);
           await candidate.save();
       } else {
@@ -328,7 +347,8 @@ async function handleSubmitPayment(req, res) {
           candidate.additionalUrl = additionalUrl || candidate.additionalUrl;
         candidate.email = candidate.email || detectedEmail;
         candidate.phone = candidate.phone || detectedPhone;
-        candidate.candidateId = candidate._id ? candidate._id.toString() : (ensureCandidateReference(candidate) || candidate.candidateId || null);
+        candidate.candidateId = submittedCandidateId || candidate.candidateId ||
+          (candidate._id ? candidate._id.toString() : ensureCandidateReference(candidate));
         candidate.status = ['available', 'deployed'].includes(candidate.status)
           ? candidate.status
           : 'in_process';
@@ -341,7 +361,7 @@ async function handleSubmitPayment(req, res) {
       }
 
       if (candidate?._id && typeof payment.save === 'function') {
-        payment.candidateId = candidate._id.toString();
+        payment.candidateId = candidate.candidateId || candidate._id.toString();
         await payment.save();
       }
     } catch (candidateError) {

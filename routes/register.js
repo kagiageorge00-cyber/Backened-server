@@ -280,6 +280,13 @@ router.post("/", async (req, res) => {
     email = email || candidate?.email;
     fullName = fullName || getCandidateNameValue(candidate);
 
+    if (!fullName) {
+      return res.status(400).json({
+        success: false,
+        error: 'fullName is required',
+      });
+    }
+
     // ======================
     // VALIDATION (allow existing candidate's stored docs)
     // ======================

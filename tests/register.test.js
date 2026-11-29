@@ -59,6 +59,29 @@ describe('User Registration', () => {
     expect(notifyRegistrationSuccess).toHaveBeenCalled();
   }, 20000);
 
+  it('rejects document registration when the saved application has no name', async () => {
+    const createCallsBefore = Candidate.create.mock.calls.length;
+    Candidate.findOne.mockResolvedValueOnce(null);
+
+    const res = await request(app)
+      .post('/api/register')
+      .send({
+        phone: '254700000010',
+        photoUrl: 'https://example.com/photo.jpg',
+        videoUrl: 'https://example.com/video.mp4',
+        passportUrl: 'https://example.com/passport.pdf',
+        medicalUrl: 'https://example.com/medical.pdf',
+        conductUrl: 'https://example.com/conduct.pdf',
+      });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toMatchObject({
+      success: false,
+      error: 'fullName is required',
+    });
+    expect(Candidate.create).toHaveBeenCalledTimes(createCallsBefore);
+  });
+
   it('should issue a temporary password when an existing candidate registers documents', async () => {
     const existingCandidate = {
       _id: 'cand_existing',
@@ -105,6 +128,7 @@ describe('User Registration', () => {
   it('does not issue portal credentials until the required documents are present', async () => {
     const paymentCandidate = {
       candidateId: 'pending-documents-candidate',
+      fullName: 'Pending Candidate',
       phone: '254700000008',
       uniqueCode: undefined,
       password: undefined,
