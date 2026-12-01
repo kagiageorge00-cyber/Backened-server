@@ -27,12 +27,17 @@ jest.mock('../services/notificationservice', () => ({
   notifyPaymentSuccess: jest.fn(async () => true),
 }));
 
+jest.mock('../utils/notificationHelper', () => ({
+  queuePushNotification: jest.fn(),
+}));
+
 const express = require('express');
 const request = require('supertest');
 
 const submitPayments = require('../routes/submitpayments');
 const Candidate = require('../models/candidate');
 const { notifyPaymentSuccess } = require('../services/notificationservice');
+const { queuePushNotification } = require('../utils/notificationHelper');
 
 describe('Apply-flow payment submission route', () => {
   test('POST /api/submitPayment accepts the payment payload used by the apply flow', async () => {
@@ -66,6 +71,23 @@ describe('Apply-flow payment submission route', () => {
       email: 'test@applicant.com',
       name: 'Test Applicant',
     });
+    expect(queuePushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userType: 'candidate',
+        type: 'payment_submitted',
+        category: 'payment',
+        entityType: 'payment',
+      }),
+      'Candidate payment push notification',
+    );
+    expect(queuePushNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'admin',
+        userType: 'admin',
+        type: 'payment_submitted',
+      }),
+      'Admin payment push notification',
+    );
   });
 
   test('does not use phone as fullName when name is missing', async () => {

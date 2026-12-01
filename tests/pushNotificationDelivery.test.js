@@ -2,17 +2,26 @@ jest.mock('../models/PushToken', () => ({
   find: jest.fn(),
 }));
 
+jest.mock('../models/candidate', () => ({
+  find: jest.fn(),
+}));
+
 jest.mock('../services/fcmService', () => ({
   sendToTokens: jest.fn(),
 }));
 
 const PushToken = require('../models/PushToken');
+const Candidate = require('../models/candidate');
 const fcmService = require('../services/fcmService');
 const { sendPushForNotification } = require('../services/pushNotificationDelivery');
 
 describe('push notification delivery', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    Candidate.find.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([]),
+    });
   });
 
   it('reports chat pushes as skipped when the recipient has no registered devices', async () => {
@@ -102,6 +111,76 @@ describe('push notification delivery', () => {
       failed: 0,
       total: 2,
     });
+  });
+
+  it('resolves candidate aliases so notifications reach the registered account token', async () => {
+    const tokens = [{ token: 'candidate-device-token' }];
+    Candidate.find.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([{
+        _id: '64b64c1261a542a790b1a101',
+        uniqueCode: 'CAND-2026-001',
+        candidateId: 'LEGACY-001',
+        email: 'candidate@example.com',
+        phone: '+254700000000',
+      }]),
+    });
+    PushToken.find.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(tokens),
+    });
+    fcmService.sendToTokens.mockResolvedValue({
+      sent: 1,
+      failed: 0,
+      total: 1,
+      errors: [],
+    });
+
+    const result = await sendPushForNotification({
+      userId: '64b64c1261a542a790b1a101',
+      userType: 'candidate',
+      notificationType: 'interview',
+      title: 'Interview invitation',
+      message: 'You have been invited to an interview.',
+    });
+
+    expect(PushToken.find).toHaveBeenCalledWith({
+      userId: {
+        $in: expect.arrayContaining([
+          '64b64c1261a542a790b1a101',
+          'CAND-2026-001',
+          'LEGACY-001',
+          'candidate@example.com',
+          '+254700000000',
+        ]),
+      },
+    });
+    expect(result.success).toBe(true);
+    expect(fcmService.sendToTokens).toHaveBeenCalledWith(tokens, expect.any(Object));
+  });
+
+  it('sends shared admin notifications to all registered admin devices', async () => {
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue([{ token: 'admin-device-token' }]),
+    };
+    PushToken.find.mockReturnValue(query);
+    fcmService.sendToTokens.mockResolvedValue({
+      sent: 1,
+      failed: 0,
+      total: 1,
+      errors: [],
+    });
+
+    const result = await sendPushForNotification({
+      userId: 'admin',
+      userType: 'admin',
+      title: 'Payment submitted',
+      message: 'A payment needs review.',
+    });
+
+    expect(PushToken.find).toHaveBeenCalledWith({ userType: 'admin' });
+    expect(result.success).toBe(true);
   });
 
   it('logs FCM failures without logging recipient identifiers', async () => {

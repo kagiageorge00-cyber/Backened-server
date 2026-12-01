@@ -1,5 +1,6 @@
 const MedicalBooking = require('../models/MedicalBooking');
 const Candidate = require('../models/candidate');
+const { queuePushNotification } = require('../utils/notificationHelper');
 const { sendEmail } = require('../email');
 const { sendWhatsAppNotification } = require('../services/whatsappService');
 
@@ -68,6 +69,31 @@ exports.submitMedicalBooking = async (req, res) => {
 
     // Save to database
     await medicalBooking.save();
+
+    queuePushNotification({
+      userId: candidateId,
+      userType: 'candidate',
+      title: 'Medical booking submitted',
+      message: 'Your medical booking was received and is awaiting payment verification.',
+      type: 'medical_booking',
+      category: 'payment',
+      actionUrl: '/candidate-portal',
+      entityType: 'medical_booking',
+      entityId: String(medicalBooking._id),
+      candidateName: fullName,
+    }, 'Candidate medical booking push notification');
+    queuePushNotification({
+      userId: 'admin',
+      userType: 'admin',
+      title: 'Medical booking needs review',
+      message: `${fullName} submitted a medical booking for payment verification.`,
+      type: 'medical_booking_submitted',
+      category: 'payment',
+      actionUrl: '/admin/dashboard',
+      entityType: 'medical_booking',
+      entityId: String(medicalBooking._id),
+      candidateName: fullName,
+    }, 'Admin medical booking push notification');
 
     // Send notification to candidate
     try {
@@ -237,6 +263,19 @@ exports.approveMedicalBooking = async (req, res) => {
 
     await booking.save();
 
+    queuePushNotification({
+      userId: booking.candidateId,
+      userType: 'candidate',
+      title: 'Medical booking approved',
+      message: 'Your medical booking has been approved. Check your account for the next steps.',
+      type: 'medical_booking_approved',
+      category: 'payment',
+      actionUrl: '/candidate-portal',
+      entityType: 'medical_booking',
+      entityId: String(booking._id),
+      candidateName: booking.fullName,
+    }, 'Candidate medical approval push notification');
+
     // Send approval notification to candidate
     try {
       const medicalCenter = booking.location === 'nairobi' ? 'Nairobi Medical Center' : 'Eldoret Medical Center';
@@ -319,6 +358,19 @@ exports.rejectMedicalBooking = async (req, res) => {
     booking.updatedAt = new Date();
 
     await booking.save();
+
+    queuePushNotification({
+      userId: booking.candidateId,
+      userType: 'candidate',
+      title: 'Medical booking update',
+      message: reason || 'Your medical booking could not be approved. Please contact support.',
+      type: 'medical_booking_rejected',
+      category: 'payment',
+      actionUrl: '/candidate-portal',
+      entityType: 'medical_booking',
+      entityId: String(booking._id),
+      candidateName: booking.fullName,
+    }, 'Candidate medical rejection push notification');
 
     // Send rejection notification to candidate
     try {

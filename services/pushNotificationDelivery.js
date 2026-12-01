@@ -1,5 +1,44 @@
 const PushToken = require('../models/PushToken');
+const Candidate = require('../models/candidate');
 const fcmService = require('./fcmService');
+
+async function findRecipientTokens(notification, userIds) {
+  if (notification.userType === 'admin' && userIds.includes('admin')) {
+    return PushToken.find({ userType: 'admin' }).select('token').lean();
+  }
+
+  let recipientIds = userIds;
+  if (['candidate', 'customer'].includes(notification.userType)) {
+    const candidateFilters = [
+      { uniqueCode: { $in: userIds } },
+      { candidateId: { $in: userIds } },
+      { phone: { $in: userIds } },
+      { email: { $in: userIds } },
+      { legacyBlissAppProfileId: { $in: userIds } },
+    ];
+    const objectIds = userIds.filter((userId) => /^[a-f\d]{24}$/i.test(userId));
+    if (objectIds.length) candidateFilters.push({ _id: { $in: objectIds } });
+
+    const candidates = await Candidate.find({ $or: candidateFilters })
+      .select('_id uniqueCode candidateId phone email legacyBlissAppProfileId')
+      .lean();
+    recipientIds = [...new Set([
+      ...userIds,
+      ...candidates.flatMap((candidate) => [
+        candidate._id,
+        candidate.uniqueCode,
+        candidate.candidateId,
+        candidate.phone,
+        candidate.email,
+        candidate.legacyBlissAppProfileId,
+      ].map((value) => String(value || '').trim()).filter(Boolean)),
+    ])];
+  }
+
+  return PushToken.find({ userId: { $in: recipientIds } })
+    .select('token')
+    .lean();
+}
 
 async function sendPushForNotification(notification) {
   const isChatNotification = [
@@ -22,7 +61,7 @@ async function sendPushForNotification(notification) {
     return { success: false, sent: 0, failed: 0, total: 0, skipped: true };
   }
 
-  const tokens = await PushToken.find({ userId: { $in: userIds } }).select('token').lean();
+  const tokens = await findRecipientTokens(notification, userIds);
   if (!tokens.length) {
     const logContext = {
       userType: notification.userType || 'unknown',

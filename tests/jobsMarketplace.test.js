@@ -83,4 +83,15 @@ describe('Marketplace job response compatibility', () => {
       city: '',
     });
   });
+
+  test('links the job preview button to the frontend job page', async () => {
+    Job.findOne.mockResolvedValue(backendJob);
+
+    const response = await request(createApp()).get('/api/jobs/share/JOB-2026-123456');
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain(
+      'href="https://blissconnect.co.ke/jobs/JOB-2026-123456">View this job on Bliss Connect'
+    );
+  });
 });

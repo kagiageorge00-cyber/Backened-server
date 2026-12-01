@@ -174,6 +174,47 @@ async function createNotification({
   return notification;
 }
 
+async function createPushNotification({
+  userId,
+  userType = 'candidate',
+  title,
+  message,
+  type,
+  category = 'support',
+  actionUrl,
+  entityType,
+  entityId,
+  candidateName,
+}) {
+  if (!userId || !title || !message) {
+    throw new Error('userId, title and message are required to create a notification');
+  }
+
+  return Notification.create({
+    notificationId: crypto.randomUUID(),
+    userId: String(userId),
+    userType,
+    title,
+    message,
+    notificationType: type,
+    category,
+    actionUrl,
+    entityType,
+    entityId,
+    candidateName,
+  });
+}
+
+function queuePushNotification(notification, context = 'notification') {
+  setImmediate(() => {
+    createPushNotification(notification).catch((error) => {
+      console.error(`[FCM] ${context} could not be created.`, error.message);
+    });
+  });
+}
+
 module.exports = {
   createNotification,
+  createPushNotification,
+  queuePushNotification,
 };

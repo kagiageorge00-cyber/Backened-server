@@ -22,7 +22,7 @@ function getApiBaseUrl(path = '') {
   return `${baseUrl}${normalizedPath}`;
 }
 
-const FRONTEND_URL = normalizeUrl(process.env.FRONTEND_URL || 'https://blisssconnect.netlify.app') || 'https://blisssconnect.netlify.app';
+const FRONTEND_URL = normalizeUrl(process.env.FRONTEND_URL || 'https://blissconnect.co.ke') || 'https://blissconnect.co.ke';
 
 module.exports = {
   FRONTEND_URL,

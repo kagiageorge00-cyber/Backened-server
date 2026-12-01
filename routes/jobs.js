@@ -5,6 +5,7 @@ const JobApplication = require('../models/JobApplication');
 const Notification = require('../models/Notification');
 const Employer = require('../models/Employer');
 const employerAuth = require('../middleware/employerAuth');
+const { FRONTEND_URL } = require('../config');
 const jwt = require('jsonwebtoken');
 const { verifyEmployerToken } = require('../services/jwtService');
 
@@ -277,6 +278,7 @@ router.get('/share/:jobId', async (req, res) => {
     const host = req.get('host');
     const protocol = req.protocol;
     const shareUrl = `${protocol}://${host}/api/jobs/share/${job.jobId}`;
+    const jobViewUrl = `${FRONTEND_URL}/jobs/${encodeURIComponent(job.jobId)}`;
 
     const imageTags = images
       .slice(0, 3)
@@ -380,7 +382,7 @@ router.get('/share/:jobId', async (req, res) => {
             </div>
           </div>
           <div class="button-row">
-            <a class="button primary" href="${shareUrl}">View this job on Bliss Connect</a>
+            <a class="button primary" href="${jobViewUrl}">View this job on Bliss Connect</a>
             <a class="button secondary" href="mailto:?subject=${encodeURIComponent('Job opportunity: ' + title)}&body=${encodeURIComponent(summary + ' \n\n View this role: ' + shareUrl)}">Email link</a>
           </div>
         </div>

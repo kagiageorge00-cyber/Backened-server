@@ -1,5 +1,6 @@
 const request = require('supertest');
 const mongoose = require('mongoose');
+const Job = require('../models/Job');
 
 jest.mock('../../functions/flightSearch', () => ({
   searchFlights: async () => []
@@ -18,6 +19,35 @@ describe('Core API endpoint health checks', () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
+  });
+
+  test.each(['https://blissconnect.co.ke', 'https://www.blissconnect.co.ke'])(
+    'allows CORS requests from %s',
+    async (origin) => {
+      const res = await request(app).get('/').set('Origin', origin);
+      expect(res.headers['access-control-allow-origin']).toBe(origin);
+    }
+  );
+
+  test('job preview View button opens the frontend job page', async () => {
+    const findOne = jest.spyOn(Job, 'findOne').mockResolvedValue({
+      jobId: 'JOB-2026-123456',
+      title: 'Registered Nurse',
+      jobTitle: 'Registered Nurse',
+      jobSummary: 'Provide patient care.',
+      description: 'Provide patient care.',
+      images: [],
+    });
+
+    try {
+      const res = await request(app).get('/jobs/JOB-2026-123456');
+      expect(res.status).toBe(200);
+      expect(res.text).toContain(
+        'href="https://blissconnect.co.ke/jobs/JOB-2026-123456">View this job on Bliss Connect'
+      );
+    } finally {
+      findOne.mockRestore();
+    }
   });
 
   test('/api/health/ready fails when MongoDB is unavailable', async () => {

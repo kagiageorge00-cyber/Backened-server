@@ -33,6 +33,8 @@ const allowedOrigins = new Set([
   'http://127.0.0.1:8080',
   'https://blissconnect12.netlify.app',
   'https://www.blissconnect12.netlify.app',
+  'https://blissconnect.co.ke',
+  'https://www.blissconnect.co.ke',
   'https://blissapp.web.app',
   'https://bliss-communication-app.web.app',
   'https://backened-server-1.onrender.com',
@@ -251,6 +253,7 @@ app.get('/jobs/:jobId', async (req, res) => {
     const previewImage = images[0] ||
       'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1200&q=80';
     const shareUrl = `${BACKEND_URL}/jobs/${job.jobId}`;
+    const jobViewUrl = `${FRONTEND_URL}/jobs/${encodeURIComponent(job.jobId)}`;
 
     const imageMeta = images
       .slice(0, 3)
@@ -354,7 +357,7 @@ app.get('/jobs/:jobId', async (req, res) => {
             </div>
           </div>
           <div class="button-row">
-            <a class="button primary" href="${shareUrl}">View this job on Bliss Connect</a>
+            <a class="button primary" href="${jobViewUrl}">View this job on Bliss Connect</a>
             <a class="button secondary" href="mailto:?subject=${encodeURIComponent('Job opportunity: ' + title)}&body=${encodeURIComponent(summary + '\n\n View this role: ' + shareUrl)}">Email link</a>
           </div>
         </div>

@@ -1,5 +1,6 @@
 const { Resend } = require("resend");
 
+const BRAND_LOGO_URL = "https://blissconnect12.netlify.app/favicon.png";
 let resendClient = null;
 
 function getResendClient() {
@@ -44,6 +45,19 @@ function buildHtmlContent(textValue, htmlValue) {
   return `<p>${safeText.replace(/\n/g, "<br />")}</p>`;
 }
 
+function addBrandLogo(html) {
+  if (html.includes(BRAND_LOGO_URL)) return html;
+
+  const logo = `<div style="text-align:center;padding:24px 12px 16px"><img src="${BRAND_LOGO_URL}" alt="Bliss Connect" width="320" style="display:block;width:100%;max-width:320px;height:auto;margin:0 auto;border:0" /></div>`;
+  const bodyTag = /<body\b[^>]*>/i;
+
+  if (bodyTag.test(html)) {
+    return html.replace(bodyTag, (match) => `${match}${logo}`);
+  }
+
+  return `${logo}${html}`;
+}
+
 async function sendEmail(input, subjectOrText, maybeText, maybeHtml, extraOptions = {}) {
   let to;
   let subject;
@@ -67,7 +81,7 @@ async function sendEmail(input, subjectOrText, maybeText, maybeHtml, extraOption
   }
 
   const finalText = typeof text === "string" ? text : "";
-  const finalHtml = buildHtmlContent(finalText, html);
+  const finalHtml = addBrandLogo(buildHtmlContent(finalText, html));
   const finalSubject = subject || "Bliss Connect Notification";
   const finalReplyTo = replyTo || extraOptions.replyTo || extraOptions.reply_to || null;
 

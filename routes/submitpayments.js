@@ -70,6 +70,7 @@ function normalizePaymentStatus(value) {
 // ✅ SINGLE CLEAN EMAIL FUNCTION
 const { sendEmail } = require("../email");
 const { notifyPaymentSuccess } = require("../services/notificationservice");
+const { queuePushNotification } = require('../utils/notificationHelper');
 
 function toArrayField(value) {
   if (Array.isArray(value)) return value;
@@ -371,6 +372,33 @@ async function handleSubmitPayment(req, res) {
     // ==========================
     // RESPOND FAST (IMPORTANT)
     // ==========================
+    const notificationUserId =
+      payment.candidateId || submittedCandidateId || userId;
+    queuePushNotification({
+      userId: notificationUserId,
+      userType: 'candidate',
+      title: 'Payment received',
+      message: `We received your payment of KES ${finalAmount}. It is pending verification.`,
+      type: 'payment_submitted',
+      category: 'payment',
+      actionUrl: '/candidate-portal',
+      entityType: 'payment',
+      entityId: String(payment._id),
+      candidateName: name || undefined,
+    }, 'Candidate payment push notification');
+    queuePushNotification({
+      userId: 'admin',
+      userType: 'admin',
+      title: 'Payment submitted for review',
+      message: `${name || 'A candidate'} submitted a payment of KES ${finalAmount}.`,
+      type: 'payment_submitted',
+      category: 'payment',
+      actionUrl: '/admin/dashboard',
+      entityType: 'payment',
+      entityId: String(payment._id),
+      candidateName: name || undefined,
+    }, 'Admin payment push notification');
+
     res.status(200).json({
       success: true,
       message: "Payment submitted successfully",
