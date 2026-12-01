@@ -25,6 +25,34 @@ async function createContractNotification(payload) {
 
 router.use(employerAuth);
 
+async function listEmployerContracts(employerId, res) {
+  const contracts = await Contract.find({ employerId }).sort({ createdAt: -1 });
+  return res.json({ success: true, data: contracts });
+}
+
+router.get('/', async (req, res) => {
+  try {
+    return await listEmployerContracts(req.employer.employerId, res);
+  } catch (err) {
+    console.error('Contract list error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/employer/:employerId', async (req, res) => {
+  try {
+    const { employerId } = req.params;
+    if (employerId !== req.employer.employerId) {
+      return res.status(403).json({ success: false, error: 'Employer access denied' });
+    }
+
+    return await listEmployerContracts(employerId, res);
+  } catch (err) {
+    console.error('Contract list error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Generate contract
 router.post('/generate', async (req, res) => {
   try {

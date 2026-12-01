@@ -115,6 +115,34 @@ describe('Interview booking candidate lookup', () => {
     );
   });
 
+  test('resolves a marketplace candidate object by its Mongo ID', async () => {
+    const candidateId = '507f1f77bcf86cd799439011';
+    Candidate.findOne.mockResolvedValue({
+      _id: candidateId,
+      uniqueCode: 'CAND-2026-3741',
+      fullName: 'Esther Lorna Kombo',
+      isVerified: true,
+      status: 'available',
+    });
+    Interview.create.mockResolvedValue({
+      interviewId: 'INT-2',
+      candidateId: 'CAND-2026-3741',
+    });
+
+    const response = await request(app)
+      .post('/api/interviews/request')
+      .send({
+        candidate: { id: candidateId },
+        interviewDate: '2026-11-02',
+        interviewTime: '8:35 AM',
+      });
+
+    expect(response.status).toBe(201);
+    expect(Candidate.findOne).toHaveBeenCalledWith({
+      $or: expect.arrayContaining([{ _id: candidateId }]),
+    });
+  });
+
   test('creates a shared conversation for a text interview', async () => {
     Candidate.findOne.mockResolvedValue({
       _id: 'mongo-candidate-id',

@@ -1,11 +1,14 @@
 jest.mock('../models/Contract', () =>
-  jest.fn().mockImplementation((fields) => ({
-    ...fields,
-    toObject() {
-      return { ...this };
-    },
-    save: jest.fn().mockResolvedValue(true),
-  }))
+  Object.assign(
+    jest.fn().mockImplementation((fields) => ({
+      ...fields,
+      toObject() {
+        return { ...this };
+      },
+      save: jest.fn().mockResolvedValue(true),
+    })),
+    { find: jest.fn() },
+  )
 );
 
 jest.mock('../models/Deployment', () => ({
@@ -105,5 +108,28 @@ describe('contract generation', () => {
     expect(pdfContents).toContain('/ca 0.16');
     expect(Contract).toHaveBeenCalled();
     expect(deployment.save).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['/api/contracts', undefined],
+    ['/api/contracts/employer/EMP-TEST', 'EMP-TEST'],
+  ])('lists the signed-in employer contracts at %s', async (url, employerId) => {
+    const contracts = [{ contractId: 'CNT-TEST', employerId: 'EMP-TEST' }];
+    const sort = jest.fn().mockResolvedValue(contracts);
+    Contract.find.mockReturnValue({ sort });
+
+    const response = await request(app).get(url);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, data: contracts });
+    expect(Contract.find).toHaveBeenCalledWith({ employerId: employerId || 'EMP-TEST' });
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1 });
+  });
+
+  test('does not allow listing another employer contracts', async () => {
+    const response = await request(app).get('/api/contracts/employer/EMP-OTHER');
+
+    expect(response.status).toBe(403);
+    expect(Contract.find).not.toHaveBeenCalled();
   });
 });

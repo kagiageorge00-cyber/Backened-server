@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const mongoose = require('mongoose');
 const Interview = require('../models/Interview');
 const Candidate = require('../models/candidate');
 const Employer = require('../models/Employer');
@@ -13,20 +12,7 @@ const {
   normalizeInterviewType,
 } = require('../services/rtcService');
 const { createNotification } = require('../utils/notificationHelper');
-
-const asyncCandidateLookup = async (candidateId) => {
-  if (!candidateId) return null;
-  const identifiers = [
-    { candidateId },
-    { uniqueCode: candidateId },
-    { phone: candidateId },
-    { email: candidateId },
-  ];
-  if (mongoose.Types.ObjectId.isValid(candidateId)) {
-    identifiers.push({ _id: candidateId });
-  }
-  return Candidate.findOne({ $or: identifiers });
-};
+const { findCandidateByIdentifier } = require('../utils/candidateLookup');
 
 const getOrCreateInterviewConversation = async (employerId, candidateId) => {
   const participants = [employerId, candidateId];
@@ -72,17 +58,17 @@ router.post('/request', employerAuth, async (req, res) => {
     }
 
     const {
-      candidateId,
       interviewDate,
       interviewTime,
       notes,
       interviewType = 'video',
     } = req.body;
-    if (!candidateId || !interviewDate || !interviewTime) {
+    const candidateIdentifier = req.body.candidateId || req.body.candidate || req.body.id;
+    if (!candidateIdentifier || !interviewDate || !interviewTime) {
       return res.status(400).json({ success: false, error: 'candidateId, interviewDate and interviewTime are required' });
     }
 
-    const candidate = await asyncCandidateLookup(candidateId);
+    const candidate = await findCandidateByIdentifier(Candidate, candidateIdentifier);
     if (!candidate) {
       return res.status(404).json({ success: false, error: 'Candidate not found' });
     }
@@ -149,7 +135,7 @@ router.get('/', employerAuth, async (req, res) => {
     const employer = req.employer;
     const list = await Interview.find({ employerId: employer.employerId }).sort({ createdAt: -1 });
     const hydrated = await Promise.all(list.map(async (item) => {
-      const candidate = await asyncCandidateLookup(item.candidateId);
+      const candidate = await findCandidateByIdentifier(Candidate, item.candidateId);
       return {
         ...item.toObject(),
         candidateName: candidate?.fullName || candidate?.candidateName || 'Candidate',
@@ -314,7 +300,7 @@ router.post('/:interviewId/decision', employerAuth, async (req, res) => {
     interview.meetingStatus = 'ended';
     await interview.save();
 
-    const candidate = await asyncCandidateLookup(interview.candidateId);
+    const candidate = await findCandidateByIdentifier(Candidate, interview.candidateId);
     if (candidate) {
       const nextStatus = normalizedDecision === 'passed' ? 'selected' : 'available';
       await Candidate.findOneAndUpdate(

@@ -1,6 +1,7 @@
 const express = require('express');
 const { randomUUID } = require('crypto');
 const Candidate = require('../models/candidate');
+const { buildCandidateLookupQuery, findCandidateByIdentifier } = require('../utils/candidateLookup');
 const Interview = require('../models/Interview');
 const { normalizeInterviewType } = require('../services/rtcService');
 const Deployment = require('../models/Deployment');
@@ -59,15 +60,7 @@ router.get('/marketplace', employerAuth, async (req, res) => {
 router.get('/candidates/:id', employerAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const candidate = await Candidate.findOne({
-      $or: [
-        { candidateId: id },
-        { uniqueCode: id },
-        { _id: id },
-        { phone: id },
-        { email: id },
-      ],
-    }).lean();
+    const candidate = await findCandidateByIdentifier(Candidate, id);
 
     if (!candidate) {
       return res.status(404).json({ success: false, error: 'Candidate not found' });
@@ -83,7 +76,8 @@ router.get('/candidates/:id', employerAuth, async (req, res) => {
 router.post('/interviews', employerAuth, async (req, res) => {
   try {
     const employer = req.employer;
-    const { candidateId, interviewDate, interviewTime, interviewType, meetingLink, notes, location } = req.body;
+    const { interviewDate, interviewTime, interviewType, meetingLink, notes, location } = req.body;
+    const candidateId = req.body.candidateId || req.body.candidate || req.body.id;
 
     if (!candidateId || !interviewDate || !interviewTime || !interviewType) {
       return res.status(400).json({ success: false, error: 'candidateId, interviewDate, interviewTime, and interviewType are required' });
@@ -93,9 +87,7 @@ router.post('/interviews', employerAuth, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Unsupported interview type' });
     }
 
-    const candidate = await Candidate.findOne({
-      $or: [{ candidateId }, { uniqueCode: candidateId }, { _id: candidateId }, { phone: candidateId }, { email: candidateId }],
-    });
+    const candidate = await findCandidateByIdentifier(Candidate, candidateId);
 
     if (!candidate) {
       return res.status(404).json({ success: false, error: 'Candidate not found' });
@@ -157,9 +149,7 @@ router.put('/interviews/:id/result', employerAuth, async (req, res) => {
     interview.meetingStatus = 'ended';
     await interview.save();
 
-    const candidate = await Candidate.findOne({
-      $or: [{ candidateId: interview.candidateId }, { uniqueCode: interview.candidateId }, { _id: interview.candidateId }, { phone: interview.candidateId }, { email: interview.candidateId }],
-    });
+    const candidate = await findCandidateByIdentifier(Candidate, interview.candidateId);
 
     if (candidate) {
       candidate.status = result === 'pass' ? 'reserved' : 'available';
@@ -450,10 +440,13 @@ router.post('/contracts/sign', employerAuth, async (req, res) => {
         { new: true }
       );
 
-      await Candidate.findOneAndUpdate(
-        { $or: [{ candidateId: contract.candidateId }, { uniqueCode: contract.candidateId }, { _id: contract.candidateId }] },
-        { contactReleased: true, status: 'contract_signed' }
-      );
+      const candidateQuery = buildCandidateLookupQuery(contract.candidateId);
+      if (candidateQuery) {
+        await Candidate.findOneAndUpdate(
+          candidateQuery,
+          { contactReleased: true, status: 'contract_signed' }
+        );
+      }
     }
 
     return res.json({ success: true, contract });
