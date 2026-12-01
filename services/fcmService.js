@@ -129,8 +129,7 @@ function buildMessagePayload({
   };
 }
 
-async function sendToToken(token, notification) {
-  const serviceAccount = getServiceAccount();
+async function sendToToken(token, notification, serviceAccount = getServiceAccount()) {
   const accessToken = await getAccessToken(serviceAccount);
 
   const response = await axios.post(
@@ -142,21 +141,67 @@ async function sendToToken(token, notification) {
 }
 
 async function sendToTokens(tokens, notification) {
-  const uniqueTokens = [...new Set(tokens.map((item) =>
+  const tokenItems = tokens.map((item) =>
     typeof item === 'string' ? item : item?.token,
-  ).filter(Boolean))];
+  ).filter(Boolean);
+  const uniqueTokens = [...new Set(tokenItems)];
+  const platformCounts = tokens.reduce((counts, item) => {
+    const platform = typeof item === 'string' ? 'unknown' : item?.platform || 'unknown';
+    counts[platform] = (counts[platform] || 0) + 1;
+    return counts;
+  }, {});
+
+  if (!uniqueTokens.length) {
+    console.warn('[FCM] Delivery skipped: no registered device tokens.');
+    return { sent: 0, failed: 0, total: 0, errors: [] };
+  }
+
+  let serviceAccount;
+  try {
+    serviceAccount = getServiceAccount();
+  } catch (error) {
+    console.error('[FCM] Firebase credentials unavailable:', error.message);
+    return {
+      sent: 0,
+      failed: uniqueTokens.length,
+      total: uniqueTokens.length,
+      errors: uniqueTokens.map(() => error.message),
+    };
+  }
+
+  console.info('[FCM] Delivery started.', {
+    projectId: serviceAccount.projectId,
+    tokenCount: uniqueTokens.length,
+    platformCounts,
+  });
   const results = await Promise.allSettled(
-    uniqueTokens.map((token) => sendToToken(token, notification)),
+    uniqueTokens.map((token) => sendToToken(token, notification, serviceAccount)),
   );
   const sent = results.filter((result) => result.status === 'fulfilled').length;
-  return {
+  const failures = results.filter((result) => result.status === 'rejected');
+  const errors = results
+    .filter((result) => result.status === 'rejected')
+    .map((result) => {
+      const error = result.reason?.response?.data?.error;
+      const status = result.reason?.response?.status;
+      const detail = error?.message || result.reason?.message || 'FCM send failed';
+      return `${status ? `HTTP ${status}: ` : ''}${detail}${error?.status ? ` (${error.status})` : ''}`;
+    });
+  const result = {
     sent,
     failed: results.length - sent,
     total: results.length,
-    errors: results
-      .filter((result) => result.status === 'rejected')
-      .map((result) => result.reason?.response?.data?.error?.message || result.reason?.message || 'FCM send failed'),
+    errors,
   };
+  if (result.failed) {
+    console.error('[FCM] Delivery completed with failures.', {
+      ...result,
+      failureCount: failures.length,
+    });
+  } else {
+    console.info('[FCM] Delivery completed successfully.', result);
+  }
+  return result;
 }
 
 module.exports = { buildMessagePayload, sendToToken, sendToTokens };

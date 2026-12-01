@@ -10,13 +10,13 @@ const fcmService = require('../services/fcmService');
 const { authenticateToken } = require('../auth/middleware/authMiddleware');
 const { verifyToken } = require('../auth/services/authService');
 const { verifyEmployerToken } = require('../services/jwtService');
-const { verifyAdminToken } = require('../middleware/adminAuth');
 const employerAuth = require('../middleware/employerAuth');
 
 function authenticateNotificationStaff(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   if (!token) {
+    console.warn('[FCM] Token registration rejected: missing bearer token.');
     return res.status(401).json({ success: false, error: 'Authorization token required.' });
   }
   if (!process.env.JWT_SECRET) {
@@ -26,6 +26,7 @@ function authenticateNotificationStaff(req, res, next) {
   try {
     const staff = jwt.verify(token, process.env.JWT_SECRET);
     if (!staff.sub || !staff.email || !staff.rank) {
+      console.warn('[FCM] Token registration rejected: no valid portal token.');
       return res.status(401).json({ success: false, error: 'Invalid or expired token.' });
     }
     req.staff = staff;
@@ -99,7 +100,10 @@ async function authenticatePushRegistrant(req, res, next) {
   }
 
   try {
-    const admin = verifyAdminToken(token);
+    const admin = jwt.verify(
+      token,
+      process.env.ADMIN_JWT_SECRET || 'bliss-admin-dev-secret-change-me',
+    );
     if (admin?.username && admin?.role) {
       req.pushRegistrant = {
         userId: String(admin.username).trim().toLowerCase(),
@@ -390,10 +394,19 @@ router.get('/user/:userType/:userId', authenticateNotificationEmployer, async (r
 });
 
 // Register push token (device)
-router.post('/register-token', authenticatePushRegistrant, async (req, res) => {
+router.post('/register-token', (req, res, next) => {
+  console.info('[FCM] Token registration request received.', {
+    platform: req.body?.platform || 'unknown',
+    hasToken: Boolean(req.body?.token),
+  });
+  next();
+}, authenticatePushRegistrant, async (req, res) => {
   try {
     const { userId, userType, token, platform, marketingOptIn } = req.body;
-    if (!userId || !token) return res.status(400).json({ success: false, error: 'userId and token are required' });
+    if (!userId || !token) {
+      console.warn('[FCM] Token registration rejected: missing userId or token.');
+      return res.status(400).json({ success: false, error: 'userId and token are required' });
+    }
     const registrant = req.pushRegistrant;
     const requestedUserType = String(userType || registrant.userType).trim().toLowerCase();
     const requestedUserId = String(userId).trim();
@@ -408,8 +421,18 @@ router.post('/register-token', authenticatePushRegistrant, async (req, res) => {
       !matchesUser ||
       !userTypeMatches
     ) {
+      console.warn('[FCM] Token registration rejected: account mismatch.', {
+        registeredUserType: registrant?.userType || 'unknown',
+        requestedUserType,
+        platform: platform || 'unknown',
+      });
       return res.status(403).json({ success: false, error: 'You can only register a device for your own account.' });
     }
+    // Remove legacy Firebase installation IDs, which FCM HTTP v1 cannot target.
+    await PushToken.deleteMany({
+      userId: registrant.userId,
+      token: /^[A-Za-z0-9_-]{22}$/,
+    });
     const update = {
       userType: registrant.userType,
       platform,
@@ -425,9 +448,13 @@ router.post('/register-token', authenticatePushRegistrant, async (req, res) => {
       { $set: update },
       { upsert: true },
     );
+    console.info('[FCM] Device token registered.', {
+      userType: registrant.userType,
+      platform: platform || 'unknown',
+    });
     return res.json({ success: true, message: 'Token registered' });
   } catch (err) {
-    console.error('Register token error:', err);
+    console.error('[FCM] Device token registration failed:', err.message);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -438,13 +465,19 @@ router.post('/send-push', authenticateNotificationStaff, async (req, res) => {
     const { userId, title, message } = req.body;
     if (!userId || !message) return res.status(400).json({ success: false, error: 'userId and message required' });
     const tokens = await PushToken.find({ userId });
+    console.info('[FCM] Manual push requested.', { tokenCount: tokens.length });
     const result = await fcmService.sendToTokens(tokens, {
       title: title || 'Bliss Connect',
       message,
     });
+    console.info('[FCM] Manual push completed.', {
+      sent: result.sent,
+      failed: result.failed,
+      total: result.total,
+    });
     return res.json({ success: result.failed === 0 && result.sent > 0, ...result });
   } catch (err) {
-    console.error('Send push error:', err);
+    console.error('[FCM] Manual push failed:', err.message);
     return res.status(500).json({ success: false, error: err.message });
   }
 });

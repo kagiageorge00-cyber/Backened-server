@@ -12,20 +12,36 @@ async function sendPushForNotification(notification) {
       .filter(Boolean),
   )];
   if (!userIds.length || !notification?.title || !notification?.message) {
+    console.warn('[FCM] Notification push skipped: missing recipient or content.', {
+      userType: notification?.userType || 'unknown',
+      notificationType: notification?.notificationType || 'unknown',
+      hasRecipient: userIds.length > 0,
+      hasTitle: Boolean(notification?.title),
+      hasMessage: Boolean(notification?.message),
+    });
     return { success: false, sent: 0, failed: 0, total: 0, skipped: true };
   }
 
   const tokens = await PushToken.find({ userId: { $in: userIds } }).select('token').lean();
   if (!tokens.length) {
+    const logContext = {
+      userType: notification.userType || 'unknown',
+      notificationType: notification.notificationType || 'unknown',
+    };
     if (isChatNotification) {
-      console.warn('[FCM] Chat notification has no registered device tokens.', {
-        userType: notification.userType || 'unknown',
-        notificationType: notification.notificationType,
-      });
+      console.warn('[FCM] Chat notification has no registered device tokens.', logContext);
+    } else {
+      console.warn('[FCM] Notification push skipped: no registered device tokens.', logContext);
     }
     return { success: false, sent: 0, failed: 0, total: 0, skipped: true };
   }
 
+  console.info('[FCM] Notification push requested.', {
+    userType: notification.userType || 'unknown',
+    notificationType: notification.notificationType || 'unknown',
+    recipientCount: userIds.length,
+    tokenCount: tokens.length,
+  });
   const result = await fcmService.sendToTokens(tokens, {
     title: notification.title,
     message: notification.message,
@@ -41,6 +57,13 @@ async function sendPushForNotification(notification) {
     link: notification.actionUrl || '',
   });
 
+  console.info('[FCM] Notification push result.', {
+    userType: notification.userType || 'unknown',
+    notificationType: notification.notificationType || 'unknown',
+    sent: result.sent,
+    failed: result.failed,
+    total: result.total,
+  });
   if (isChatNotification && (result.failed > 0 || result.sent === 0)) {
     console.error('[FCM] Chat notification delivery failed.', {
       userType: notification.userType || 'unknown',

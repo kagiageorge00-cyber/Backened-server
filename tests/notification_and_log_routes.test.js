@@ -23,6 +23,7 @@ jest.mock('../models/Notification', () => ({
 
 jest.mock('../models/PushToken', () => ({
   find: jest.fn().mockResolvedValue([]),
+  deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
   findOneAndUpdate: jest.fn().mockResolvedValue({}),
 }));
 
@@ -147,6 +148,10 @@ describe('notification and audit endpoints', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
+    expect(PushToken.deleteMany).toHaveBeenCalledWith({
+      userId: 'CAND-TEST-1',
+      token: /^[A-Za-z0-9_-]{22}$/,
+    });
     expect(PushToken.findOneAndUpdate).toHaveBeenCalledWith(
       { userId: 'CAND-TEST-1', token: 'fcm-test-token' },
       {
