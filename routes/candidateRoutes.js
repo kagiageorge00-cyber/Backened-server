@@ -381,9 +381,9 @@ router.get('/marketplace/profile/:candidateId', async (req, res) => {
     }
 
     const candidate = await Candidate.findOne({
-      uniqueCode: candidateId,
-      status: { $in: ['available', 'in_process', 'approved'] },
       ...candidateMarketplaceEligibilityFilter(),
+      status: { $in: ['available', 'in_process', 'approved'] },
+      uniqueCode: candidateId,
     });
 
     if (!candidate) {

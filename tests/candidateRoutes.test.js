@@ -136,9 +136,9 @@ describe('Candidate portal routes', () => {
       profilePhoto: 'https://example.com/photo.jpg',
     }));
     expect(Candidate.findOne).toHaveBeenCalledWith({
-      uniqueCode: 'CAND-2026-0004',
-      status: { $in: ['available', 'in_process', 'approved'] },
       ...candidateMarketplaceEligibilityFilter(),
+      status: { $in: ['available', 'in_process', 'approved'] },
+      uniqueCode: 'CAND-2026-0004',
     });
   });
 
