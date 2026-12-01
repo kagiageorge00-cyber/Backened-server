@@ -59,12 +59,14 @@ const Employer = require('../models/Employer');
 const Interview = require('../models/Interview');
 const Conversation = require('../models/Conversation');
 const interviewsRouter = require('../routes/interviews');
+const employmentsRouter = require('../routes/employments');
 
 describe('Interview booking candidate lookup', () => {
   const app = express();
 
   app.use(express.json());
   app.use('/api/interviews', interviewsRouter);
+  app.use('/api/employments', employmentsRouter);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -171,6 +173,36 @@ describe('Interview booking candidate lookup', () => {
         { candidateId: 'CAND-2026-3741' },
         { uniqueCode: 'CAND-2026-3741' },
       ]),
+    });
+  });
+
+  test('schedules an available candidate through the deployed employment endpoint', async () => {
+    Candidate.findOne.mockResolvedValue({
+      _id: 'mongo-candidate-id',
+      candidateId: 'CAND-2026-3741',
+      uniqueCode: 'CAND-2026-3741',
+      fullName: 'Esther Lorna Kombo',
+      isVerified: false,
+      status: 'available',
+    });
+    Interview.create.mockImplementation(async (interview) => interview);
+
+    const response = await request(app)
+      .post('/api/employments/create')
+      .send({
+        candidateCode: 'CAND-2026-3741',
+        interviewDate: '2026-12-02',
+        interviewTime: '11:39 AM Dubai Time',
+        interviewType: 'VIDEO CALL',
+        interviewMessage: 'I would like to interview you.',
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body.interview).toMatchObject({
+      candidateId: 'CAND-2026-3741',
+      interviewType: 'video',
+      interviewTime: '11:39 AM Dubai Time',
+      notes: 'I would like to interview you.',
     });
   });
 

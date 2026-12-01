@@ -3,7 +3,6 @@ const router = express.Router();
 const Interview = require('../models/Interview');
 const Candidate = require('../models/candidate');
 const Employer = require('../models/Employer');
-const Conversation = require('../models/Conversation');
 const employerAuth = require('../middleware/employerAuth');
 const candidateAuth = require('../middleware/jwtAuth');
 const crypto = require('crypto');
@@ -11,127 +10,15 @@ const {
   generateRtcSession,
   normalizeInterviewType,
 } = require('../services/rtcService');
-const { createNotification } = require('../utils/notificationHelper');
 const {
   findCandidateByIdentifier,
-  normalizeCandidateIdentifier,
 } = require('../utils/candidateLookup');
+const {
+  createInterviewNotification,
+  createInterviewRequestHandler,
+} = require('../controllers/interviewRequestController');
 
-const getOrCreateInterviewConversation = async (employerId, candidateId) => {
-  const participants = [employerId, candidateId];
-  const existing = await Conversation.findOne({
-    participants: { $all: participants },
-    $expr: { $eq: [{ $size: '$participants' }, participants.length] },
-  });
-  if (existing) return existing;
-
-  return Conversation.create({
-    conversationId: `CONV-${Date.now()}-${crypto.randomUUID()}`,
-    participants,
-  });
-};
-
-const createInterviewNotification = async ({
-  userId,
-  userType,
-  title,
-  message,
-  interview,
-  actionUrl,
-}) => {
-  await createNotification({
-    userId,
-    userType,
-    title,
-    message,
-    type: 'interview',
-    category: 'interview',
-    entityType: 'interview',
-    entityId: interview.interviewId,
-    actionUrl,
-    employerName: interview.employerName,
-  });
-};
-
-router.post('/request', employerAuth, async (req, res) => {
-  try {
-    const employer = req.employer;
-    if (!employer || employer.status !== 'active' || !['verified_employer', 'active_employer'].includes(employer.verificationStatus)) {
-      return res.status(403).json({ success: false, error: 'Employer account is not verified or active' });
-    }
-
-    const {
-      interviewDate,
-      interviewTime,
-      notes,
-      interviewType = 'video',
-    } = req.body;
-    const candidateIdentifier = normalizeCandidateIdentifier(req.body);
-    if (!candidateIdentifier || !interviewDate || !interviewTime) {
-      return res.status(400).json({ success: false, error: 'candidateId, interviewDate and interviewTime are required' });
-    }
-
-    const candidate = await findCandidateByIdentifier(Candidate, candidateIdentifier);
-    if (!candidate) {
-      return res.status(404).json({ success: false, error: 'Candidate not found' });
-    }
-    if (!candidate.isVerified || candidate.status !== 'available') {
-      return res.status(400).json({ success: false, error: 'Candidate is not verified or currently unavailable for interview' });
-    }
-
-    const normalizedInterviewType = normalizeInterviewType(interviewType);
-    if (!normalizedInterviewType) {
-      return res.status(400).json({ success: false, error: 'Unsupported interview type' });
-    }
-
-    const interviewId = `INT-${Date.now()}`;
-    const channelName = `interview_${interviewId}`;
-    const conversation = await getOrCreateInterviewConversation(
-      employer.employerId,
-      candidate._id.toString(),
-    );
-
-    const interview = await Interview.create({
-      interviewId,
-      employerId: employer.employerId,
-      candidateId: candidate.candidateId || candidate.uniqueCode || candidate._id.toString(),
-      interviewDate: new Date(interviewDate),
-      interviewTime,
-      interviewType: normalizedInterviewType,
-      meetingLink: null,
-      notes,
-      channelName: normalizedInterviewType === 'text' ? null : channelName,
-      rtcAppId: null,
-      agoraToken: null,
-      meetingStatus: 'scheduled',
-      interviewStatus: 'requested',
-      chatChannelId: conversation._id.toString(),
-    });
-
-    await createInterviewNotification({
-      userId: candidate._id.toString(),
-      userType: 'candidate',
-      title: 'Interview scheduled',
-      message: `Your interview with ${employer.companyName || employer.fullName || 'the employer'} has been scheduled for ${interviewDate}${interviewTime ? ` at ${interviewTime}` : ''}.`,
-      interview,
-      actionUrl: `/candidate/interviews/${interview.interviewId}`,
-    });
-
-    await createInterviewNotification({
-      userId: employer.employerId,
-      userType: 'employer',
-      title: 'Interview scheduled',
-      message: `Your interview with ${candidate.fullName || candidate.name || 'the candidate'} is scheduled for ${interviewDate}${interviewTime ? ` at ${interviewTime}` : ''}.`,
-      interview,
-      actionUrl: `/employer/interviews/${interview.interviewId}`,
-    });
-
-    return res.status(201).json({ success: true, interview });
-  } catch (err) {
-    console.error('Interview request error:', err);
-    return res.status(500).json({ success: false, error: err.message });
-  }
-});
+router.post('/request', employerAuth, createInterviewRequestHandler());
 
 router.get('/', employerAuth, async (req, res) => {
   try {

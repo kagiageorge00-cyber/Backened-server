@@ -467,6 +467,7 @@ app.get('/share/:slug', async (req, res) => {
 const bcrypt = require('bcryptjs');
 const marketplaceRoutes = require('./routes/marketplace');
 const interviewsRoutes = require('./routes/interviews');
+const employmentsRoutes = require('./routes/employments');
 const shortlistRoutes = require('./routes/shortlist');
 const chatRoutes = require('./routes/chat');
 const deploymentsRoutes = require('./routes/deployments');
@@ -568,6 +569,7 @@ app.get('/api/marketplace/:jobId', async (req, res, next) => {
 });
 app.use('/api/marketplace', marketplaceRoutes);
 app.use('/api/interviews', interviewsRoutes);
+app.use('/api/employments', employmentsRoutes);
 app.use('/api/shortlist', shortlistRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/deployments', deploymentsRoutes);
