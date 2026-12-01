@@ -143,6 +143,37 @@ describe('Interview booking candidate lookup', () => {
     });
   });
 
+  test('resolves candidateCode from the employer scheduling payload', async () => {
+    Candidate.findOne.mockResolvedValue({
+      _id: 'mongo-candidate-id',
+      candidateId: 'CAND-2026-3741',
+      uniqueCode: 'CAND-2026-3741',
+      fullName: 'Esther Lorna Kombo',
+      isVerified: true,
+      status: 'available',
+    });
+    Interview.create.mockResolvedValue({
+      interviewId: 'INT-3',
+      candidateId: 'CAND-2026-3741',
+    });
+
+    const response = await request(app)
+      .post('/api/interviews/request')
+      .send({
+        candidateCode: 'CAND-2026-3741',
+        interviewDate: '2026-11-02',
+        interviewTime: '8:35 AM',
+      });
+
+    expect(response.status).toBe(201);
+    expect(Candidate.findOne).toHaveBeenCalledWith({
+      $or: expect.arrayContaining([
+        { candidateId: 'CAND-2026-3741' },
+        { uniqueCode: 'CAND-2026-3741' },
+      ]),
+    });
+  });
+
   test('creates a shared conversation for a text interview', async () => {
     Candidate.findOne.mockResolvedValue({
       _id: 'mongo-candidate-id',

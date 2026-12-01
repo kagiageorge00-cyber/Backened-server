@@ -2,7 +2,11 @@ const express = require('express');
 const { randomUUID } = require('crypto');
 const Employer = require('../models/Employer');
 const Candidate = require('../models/candidate');
-const { buildCandidateLookupQuery, findCandidateByIdentifier } = require('../utils/candidateLookup');
+const {
+  buildCandidateLookupQuery,
+  findCandidateByIdentifier,
+  normalizeCandidateIdentifier,
+} = require('../utils/candidateLookup');
 const Interview = require('../models/Interview');
 const { normalizeInterviewType } = require('../services/rtcService');
 const Deployment = require('../models/Deployment');
@@ -110,7 +114,7 @@ router.post('/interviews', employerAuth, async (req, res) => {
       notes,
       location,
     } = req.body;
-    const candidateId = req.body.candidateId || req.body.candidate || req.body.id;
+    const candidateId = normalizeCandidateIdentifier(req.body);
 
     if (!candidateId || !interviewDate || !interviewTime || !interviewType) {
       return res.status(400).json({ success: false, error: 'candidateId, interviewDate, interviewTime, and interviewType are required' });

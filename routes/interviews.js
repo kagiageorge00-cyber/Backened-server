@@ -12,7 +12,10 @@ const {
   normalizeInterviewType,
 } = require('../services/rtcService');
 const { createNotification } = require('../utils/notificationHelper');
-const { findCandidateByIdentifier } = require('../utils/candidateLookup');
+const {
+  findCandidateByIdentifier,
+  normalizeCandidateIdentifier,
+} = require('../utils/candidateLookup');
 
 const getOrCreateInterviewConversation = async (employerId, candidateId) => {
   const participants = [employerId, candidateId];
@@ -63,7 +66,7 @@ router.post('/request', employerAuth, async (req, res) => {
       notes,
       interviewType = 'video',
     } = req.body;
-    const candidateIdentifier = req.body.candidateId || req.body.candidate || req.body.id;
+    const candidateIdentifier = normalizeCandidateIdentifier(req.body);
     if (!candidateIdentifier || !interviewDate || !interviewTime) {
       return res.status(400).json({ success: false, error: 'candidateId, interviewDate and interviewTime are required' });
     }

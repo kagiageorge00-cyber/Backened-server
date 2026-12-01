@@ -8,7 +8,23 @@ function normalizeCandidateIdentifier(identifier) {
 
   if (!identifier || typeof identifier !== 'object') return null;
 
-  for (const key of ['candidateId', 'uniqueCode', 'candidateCode', 'id', '_id', 'email', 'phone']) {
+  for (const key of [
+    'candidateId',
+    'candidate_id',
+    'candidateID',
+    'candidateIdentifier',
+    'candidate_identifier',
+    'uniqueCode',
+    'unique_code',
+    'candidateCode',
+    'candidate_code',
+    'candidate',
+    'code',
+    'id',
+    '_id',
+    'email',
+    'phone',
+  ]) {
     const value = normalizeCandidateIdentifier(identifier[key]);
     if (value) return value;
   }
