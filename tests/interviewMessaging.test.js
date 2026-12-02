@@ -24,6 +24,10 @@ jest.mock('../models/Interview', () => ({
   findOne: jest.fn(),
 }));
 
+jest.mock('../services/staffOperationsBridge', () => ({
+  ingestIncomingBlissAppMessage: jest.fn(),
+}));
+
 jest.mock('../middleware/employerAuth', () => (req, res, next) => {
   req.employer = { employerId: 'EMP-1' };
   next();
@@ -46,6 +50,7 @@ const Deployment = require('../models/Deployment');
 const Candidate = require('../models/candidate');
 const Notification = require('../models/Notification');
 const Interview = require('../models/Interview');
+const { ingestIncomingBlissAppMessage } = require('../services/staffOperationsBridge');
 const messagesRouter = require('../routes/messages');
 const candidateApiRouter = require('../routes/candidate_api');
 
@@ -75,6 +80,7 @@ describe('Interview messaging', () => {
     Message.findOne.mockResolvedValue(null);
     Notification.create.mockResolvedValue({});
     Interview.findOne.mockResolvedValue({ interviewId: 'INT-1' });
+    ingestIncomingBlissAppMessage.mockResolvedValue({ success: true });
   });
 
   test('allows employer messages in the active interview chat', async () => {
@@ -167,6 +173,31 @@ describe('Interview messaging', () => {
       userId: 'EMP-1',
       userType: 'employer',
       title: 'New Message from Candidate',
+    }));
+  });
+
+  test('routes Candidate Portal support messages to Customer Care', async () => {
+    Conversation.findById.mockResolvedValue({
+      _id: 'support-conversation-1',
+      participants: ['candidate-mongo-id', 'support'],
+      save: jest.fn(),
+    });
+
+    const response = await request(app)
+      .post('/api/candidate_portal/conversations/support-conversation-1/messages')
+      .send({
+        text: 'I need help with my account.',
+        clientMessageId: 'candidate-support-message-1',
+      });
+
+    expect(response.status).toBe(201);
+    expect(ingestIncomingBlissAppMessage).toHaveBeenCalledWith(expect.objectContaining({
+      conversationId: 'bliss-app-candidate-mongo-id',
+      blissAppConversationId: 'support-conversation-1',
+      department: 'Customer Care',
+      queueType: 'Unclassified',
+      routingOverride: true,
+      message_text: 'I need help with my account.',
     }));
   });
 });

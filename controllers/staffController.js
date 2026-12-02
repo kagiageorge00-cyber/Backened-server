@@ -1228,9 +1228,26 @@ async function login(req, res) {
 async function listStaffAccounts(req, res) {
   try {
     const requestedDepartment = String(req.query?.department || '').trim();
-    if (req.staff && !canAccessAllStaffChats(req.staff) && requestedDepartment &&
-        requestedDepartment.toLowerCase() !== String(req.staff.department || '').toLowerCase()) {
-      return res.status(403).json({ success: false, error: 'You can only view accounts in your department' });
+    if (
+      req.staff &&
+      !canAccessAllStaffChats(req.staff) &&
+      requestedDepartment &&
+      requestedDepartment.toLowerCase() !== String(req.staff.department || '').toLowerCase()
+    ) {
+      const conversationId = String(req.query?.conversationId || '').trim();
+      const conversation = conversationId
+        ? await findReadableConversation(conversationId)
+        : null;
+      const canAssignWithinConversation =
+        conversation &&
+        String(conversation.department || '').toLowerCase() === requestedDepartment.toLowerCase() &&
+        staffCanReplyToConversation(req.staff, conversation);
+      if (!canAssignWithinConversation) {
+        return res.status(403).json({
+          success: false,
+          error: 'You can only view accounts in your department or for a Bliss App conversation you can access',
+        });
+      }
     }
     const department = requestedDepartment || (req.staff && !canAccessAllStaffChats(req.staff)
       ? req.staff.department
@@ -2086,11 +2103,17 @@ async function assignConversation(req, res) {
   try {
     const { conversationId, assignedTo, department, queueType: requestedQueueType } = req.body;
     if (!conversationId) return res.status(400).json({ success: false, error: 'conversationId is required' });
-    const accessibleConversation = await findAccessibleConversation(req, conversationId);
+    const accessibleConversation = await findReplyableConversation(req, conversationId);
     if (!accessibleConversation) return res.status(404).json({ success: false, error: 'Conversation not found' });
     const targetDepartment = department || accessibleConversation.department;
-    if (!canAccessAllStaffChats(req.staff) && targetDepartment.toLowerCase() !== String(req.staff.department || '').toLowerCase()) {
-      return res.status(403).json({ success: false, error: 'You cannot assign conversations to another department' });
+    if (
+      !canAccessAllStaffChats(req.staff) &&
+      String(targetDepartment || '').toLowerCase() !== String(accessibleConversation.department || '').toLowerCase()
+    ) {
+      return res.status(403).json({
+        success: false,
+        error: 'You cannot transfer a conversation to another department',
+      });
     }
 
     let targetAccount = null;
@@ -2098,7 +2121,7 @@ async function assignConversation(req, res) {
       const identifier = String(assignedTo).trim();
       targetAccount = mongoose.connection.readyState === 1
         ? await Staff.findOne({
-            isActive: true,
+            isActive: { $ne: false },
             department: targetDepartment,
             $or: [
               { email: identifier.toLowerCase() },
@@ -2121,7 +2144,9 @@ async function assignConversation(req, res) {
 
     if (mongoose.connection.readyState === 1) {
       const updated = await StaffConversation.findOneAndUpdate(
-        { conversationId, ...staffChatScope(req.staff) },
+        staffCanAccessConversation(req.staff, accessibleConversation)
+          ? { conversationId, ...staffChatScope(req.staff) }
+          : { conversationId },
         {
           assignedTo: normalizedAssignee,
           department: targetDepartment,
@@ -2129,6 +2154,9 @@ async function assignConversation(req, res) {
         },
         { new: true }
       );
+      if (!updated) {
+        return res.status(404).json({ success: false, error: 'Conversation not found' });
+      }
       return res.json({ success: true, data: updated });
     }
 

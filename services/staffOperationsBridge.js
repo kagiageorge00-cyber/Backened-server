@@ -220,9 +220,15 @@ async function ingestIncomingBlissAppMessage(payload = {}) {
       (payload.channel !== 'whatsapp' && conversationId.startsWith('bliss-app-')
         ? conversationId.slice('bliss-app-'.length)
         : existingConversation?.blissAppConversationId || '');
-    const autoAssignee = existingConversation?.assignedTo
-      ? ''
-      : await pickLeastLoadedStaff(route.department);
+    const routingDepartmentChanged =
+      payload.routingOverride &&
+      existingConversation &&
+      String(existingConversation.department || '').toLowerCase() !==
+        String(route.department || '').toLowerCase();
+    const autoAssignee =
+      existingConversation?.assignedTo && !routingDepartmentChanged
+        ? ''
+        : await pickLeastLoadedStaff(route.department);
     const channel = String(payload.channel || 'bliss_app').toLowerCase();
     const channels = [...new Set([...(existingConversation?.channels || []), channel])];
 
@@ -237,7 +243,9 @@ async function ingestIncomingBlissAppMessage(payload = {}) {
       country,
       status: existingConversation ? 'Open' : 'New',
       priority,
-      assignedTo: existingConversation?.assignedTo || autoAssignee,
+      assignedTo: routingDepartmentChanged
+        ? autoAssignee
+        : existingConversation?.assignedTo || autoAssignee,
       ...route,
       unreadCount: (existingConversation?.unreadCount || 0) + 1,
       lastMessage: messageText,
@@ -248,7 +256,11 @@ async function ingestIncomingBlissAppMessage(payload = {}) {
       lastCustomerActiveAt: new Date(),
     };
 
-    if (existingConversation?.queueType && existingConversation.queueType !== 'Unclassified') {
+    if (
+      !payload.routingOverride &&
+      existingConversation?.queueType &&
+      existingConversation.queueType !== 'Unclassified'
+    ) {
       Object.assign(conversationPayload, {
         queueType: existingConversation.queueType,
         queueName: existingConversation.queueName,
@@ -337,9 +349,15 @@ async function ingestIncomingBlissAppMessage(payload = {}) {
     (payload.channel !== 'whatsapp' && conversationId.startsWith('bliss-app-')
       ? conversationId.slice('bliss-app-'.length)
       : existingConversation?.blissAppConversationId || '');
-  const autoAssignee = existingConversation?.assignedTo
-    ? ''
-    : await pickLeastLoadedStaff(route.department);
+  const routingDepartmentChanged =
+    payload.routingOverride &&
+    existingConversation &&
+    String(existingConversation.department || '').toLowerCase() !==
+      String(route.department || '').toLowerCase();
+  const autoAssignee =
+    existingConversation?.assignedTo && !routingDepartmentChanged
+      ? ''
+      : await pickLeastLoadedStaff(route.department);
   const channel = String(payload.channel || 'bliss_app').toLowerCase();
 
   if (existingConversation) {
@@ -350,7 +368,9 @@ async function ingestIncomingBlissAppMessage(payload = {}) {
     existingConversation.blissId = blissId;
     existingConversation.country = country;
     existingConversation.userType = userType;
-    const effectiveRoute = existingConversation.queueType && existingConversation.queueType !== 'Unclassified'
+    const effectiveRoute = !payload.routingOverride &&
+      existingConversation.queueType &&
+      existingConversation.queueType !== 'Unclassified'
       ? {
           queueType: existingConversation.queueType,
           queueName: existingConversation.queueName,

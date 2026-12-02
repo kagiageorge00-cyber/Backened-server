@@ -77,6 +77,36 @@ describe('Staff operations app-inbound bridge', () => {
     expect(whatsappMessage.conversation.blissAppConversationId).toBe(appConversationId);
   });
 
+  test('applies explicit support routing to an existing conversation', async () => {
+    const conversationId = `candidate-support-${Date.now()}`;
+    const initial = await ingestIncomingBlissAppMessage({
+      conversationId,
+      userId: conversationId,
+      customerName: 'Candidate',
+      customerEmail: `${conversationId}@example.com`,
+      userType: 'Candidate',
+      message_text: 'I need help with my visa.',
+      channel: 'bliss_app',
+    });
+    expect(initial.conversation.department).toBe('Visa');
+
+    const routed = await ingestIncomingBlissAppMessage({
+      conversationId,
+      userId: conversationId,
+      customerName: 'Candidate',
+      customerEmail: `${conversationId}@example.com`,
+      userType: 'Candidate',
+      department: 'Customer Care',
+      queueType: 'Unclassified',
+      routingOverride: true,
+      message_text: 'I still need account support.',
+      channel: 'bliss_app',
+    });
+
+    expect(routed.conversation.department).toBe('Customer Care');
+    expect(routed.conversation.queueType).toBe('Unclassified');
+  });
+
   test('persists incoming WhatsApp attachment metadata for staff previews', async () => {
     const result = await ingestIncomingBlissAppMessage({
       sourceMessageId: `wa-media-${Date.now()}`,

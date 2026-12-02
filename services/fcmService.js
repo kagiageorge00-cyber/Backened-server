@@ -9,6 +9,16 @@ let accessTokenExpiresAt = 0;
 
 function getServiceAccount() {
   let raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!raw && process.env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64) {
+    try {
+      raw = Buffer.from(
+        process.env.FIREBASE_SERVICE_ACCOUNT_JSON_BASE64,
+        'base64',
+      ).toString('utf8');
+    } catch (_) {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON_BASE64 must contain valid base64');
+    }
+  }
   if (!raw && process.env.FIREBASE_SERVICE_ACCOUNT_FILE) {
     try {
       raw = fs.readFileSync(process.env.FIREBASE_SERVICE_ACCOUNT_FILE, 'utf8');
