@@ -11,13 +11,21 @@ jest.mock('../models/Agent', () => {
   return mockModel;
 });
 
+jest.mock('../models/AgentReferral', () => ({
+  create: jest.fn(),
+}));
+
 const Agent = require('../models/Agent');
+const AgentReferral = require('../models/AgentReferral');
 const agentRoutes = require('../routes/agents');
+const agentPortalRoutes = require('../routes/agentPortal');
+const jwt = require('jsonwebtoken');
 
 const app = express();
 app.use(express.json());
 app.use('/api/agents', agentRoutes);
 app.use('/api/agent', agentRoutes);
+app.use('/api/agent-portal', agentPortalRoutes);
 
 describe('Agent portal API', () => {
   beforeEach(() => {
@@ -94,5 +102,65 @@ describe('Agent portal API', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.success).toBe(false);
+  });
+
+  it('requires permission to share referral details and attributes the agent from the session', async () => {
+    const agent = {
+      _id: 'agent-1',
+      fullName: 'Jane Doe',
+      referralCode: 'REF-AUTHENTIC',
+      agentType: 'candidate',
+    };
+    Agent.findById.mockResolvedValue(agent);
+    AgentReferral.create.mockImplementation(async (referral) => ({
+      ...referral,
+      _id: 'referral-1',
+      createdAt: new Date('2026-12-02T00:00:00.000Z'),
+    }));
+    const token = jwt.sign(
+      { sub: 'agent-1' },
+      process.env.JWT_SECRET || 'dev-secret',
+    );
+
+    const rejected = await request(app)
+      .post('/api/agent-portal/referrals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        leadType: 'candidate',
+        name: 'Taylor Candidate',
+        email: 'taylor@example.test',
+        phone: '+254700000000',
+      });
+
+    expect(rejected.status).toBe(400);
+    expect(AgentReferral.create).not.toHaveBeenCalled();
+
+    const accepted = await request(app)
+      .post('/api/agent-portal/referrals')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        leadType: 'candidate',
+        name: 'Taylor Candidate',
+        email: 'taylor@example.test',
+        phone: '+254700000000',
+        contactPermissionConfirmed: true,
+        referralCode: 'REF-SPOOFED',
+        referredByAgentId: 'other-agent',
+        referredByAgentName: 'Other Agent',
+      });
+
+    expect(accepted.status).toBe(201);
+    expect(AgentReferral.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 'agent-1',
+        contactPermissionConfirmed: true,
+        contactPermissionAttestedByAgentId: 'agent-1',
+        metadata: expect.objectContaining({
+          referralCode: 'REF-AUTHENTIC',
+          referredByAgentId: 'agent-1',
+          referredByAgentName: 'Jane Doe',
+        }),
+      }),
+    );
   });
 });

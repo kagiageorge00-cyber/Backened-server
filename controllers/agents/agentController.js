@@ -225,13 +225,25 @@ async function registerLead(req, res) {
       phone,
       country,
       notes,
-      referralCode,
-      referredByAgentId,
-      referredByAgentName,
+      contactPermissionConfirmed,
     } = req.body;
+
+    if (!['candidate', 'employer'].includes(leadType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'leadType must be candidate or employer.',
+      });
+    }
 
     if (!name || !email || !phone) {
       return res.status(400).json({ success: false, message: 'name, email and phone are required.' });
+    }
+
+    if (contactPermissionConfirmed !== true) {
+      return res.status(400).json({
+        success: false,
+        message: 'Confirm that the person agreed to share their details and be contacted.',
+      });
     }
 
     const referral = await AgentReferral.create({
@@ -242,11 +254,14 @@ async function registerLead(req, res) {
       referralType: ['candidate', 'employer'].includes(leadType) ? leadType : 'candidate',
       status: 'pending',
       notes: notes || '',
+      contactPermissionConfirmed: true,
+      contactPermissionConfirmedAt: new Date(),
+      contactPermissionAttestedByAgentId: agent._id.toString(),
       metadata: {
         country: country || '',
-        referralCode: referralCode || agent.referralCode,
-        referredByAgentId: referredByAgentId || agent._id.toString(),
-        referredByAgentName: referredByAgentName || agent.fullName,
+        referralCode: agent.referralCode,
+        referredByAgentId: agent._id.toString(),
+        referredByAgentName: agent.fullName,
       },
     });
 

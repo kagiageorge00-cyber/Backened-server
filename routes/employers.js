@@ -1,7 +1,6 @@
 const express = require('express');
 const path = require('path');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const Employer = require('../models/Employer');
 const EmployerNotification = require('../models/EmployerNotification');
@@ -10,6 +9,7 @@ const Interview = require('../models/Interview');
 const Deployment = require('../models/Deployment');
 const SupportTicket = require('../models/SupportTicket');
 const employerAuth = require('../middleware/employerAuth');
+const { signEmployerToken, verifyEmployerToken } = require('../services/jwtService');
 const { sendEmail } = require('../email');
 const {
   notifyEmployerWelcome,
@@ -17,7 +17,6 @@ const {
 } = require(path.join(__dirname, '..', 'services', 'notificationservice'));
 const { sendWhatsAppMessage } = require('../whatsapp');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'employer_secret_key';
 const router = express.Router();
 
 router.get('/dashboard-stats', employerAuth, async (req, res) => {
@@ -170,16 +169,12 @@ async function generateEmployerId() {
 
 function createEmployerToken(employer) {
   const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7);
-  const token = jwt.sign(
-    {
+  const token = signEmployerToken({
       employerId: employer.employerId,
       email: employer.email,
       companyName: employer.companyName,
       role: 'employer',
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
+  });
 
   return {
     token,
@@ -217,7 +212,7 @@ function getEmployerIdentityFromRequest(req) {
   if (authHeader?.startsWith('Bearer ')) {
     try {
       const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = verifyEmployerToken(token);
       if (decoded?.employerId) {
         return {
           employerId: decoded.employerId,

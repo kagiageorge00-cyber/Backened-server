@@ -11,6 +11,7 @@ describe('FCM message payload', () => {
     expect(payload.message.android).toMatchObject({
       priority: 'HIGH',
       ttl: '86400s',
+      notification: { icon: 'ic_bliss_notification' },
     });
     expect(payload.message.apns).toMatchObject({
       headers: { 'apns-priority': '10' },

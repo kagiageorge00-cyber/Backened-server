@@ -36,7 +36,8 @@ describe('Core API endpoint health checks', () => {
       jobTitle: 'Registered Nurse',
       jobSummary: 'Provide patient care.',
       description: 'Provide patient care.',
-      images: [],
+      coverImage: 'https://cdn.example.test/jobs/nurse-banner.jpg',
+      images: ['https://cdn.example.test/jobs/nurse-banner.jpg'],
     });
 
     try {
@@ -44,6 +45,15 @@ describe('Core API endpoint health checks', () => {
       expect(res.status).toBe(200);
       expect(res.text).toContain(
         'href="https://blissconnect.co.ke/jobs/JOB-2026-123456">View this job on Bliss Connect'
+      );
+      expect(res.text).toContain(
+        '<meta property="og:image" content="https://cdn.example.test/jobs/nurse-banner.jpg">',
+      );
+      expect(res.text).toContain(
+        '<meta name="twitter:image" content="https://cdn.example.test/jobs/nurse-banner.jpg">',
+      );
+      expect(res.text).toContain(
+        '<link rel="canonical" href="https://blissconnect.co.ke/jobs/JOB-2026-123456">',
       );
     } finally {
       findOne.mockRestore();

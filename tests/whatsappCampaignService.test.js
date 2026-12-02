@@ -29,13 +29,12 @@ describe('whatsapp campaign service', () => {
     mockFindById.mockResolvedValue(mockCampaign);
   });
 
-  it('allows launchCampaign to complete when Redis is unavailable', async () => {
-    const result = await whatsappCampaignService.launchCampaign('campaign-123');
+  it('keeps a campaign queued when Redis is unavailable', async () => {
+    await expect(
+      whatsappCampaignService.launchCampaign('campaign-123')
+    ).rejects.toThrow('WhatsApp campaign queue is unavailable');
 
-    expect(result).toEqual({
-      campaignId: 'campaign-123',
-      status: 'running',
-      message: 'Campaign launched successfully',
-    });
+    expect(mockCampaign.status).toBe('queued');
+    expect(mockCampaign.save).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ const TravelHolidayBooking = require('../models/TravelHolidayBooking');
 const { createCheckoutSession } = require('../services/intasendService');
 const { generateInvoicePdf } = require('../services/invoiceService');
 const { searchFlights, priceFlightOffer, createFlightBooking, getMarginBreakdown } = require('../services/amadeusService');
+const { verifyPaymentWebhook } = require('../middleware/paymentWebhookMiddleware');
 const multer = require('multer');
 const { createAdaptiveStorage } = require('./upload');
 const { sendEmail } = require('../email');
@@ -215,8 +216,8 @@ router.post('/flights/book', async (req, res) => {
       marginAmount: margin.marginAmount,
       marginPercentage: margin.marginPercentage,
       currency: payload.currency || 'KES',
-      status: payload.status || 'confirmed',
-      paymentStatus: payload.paymentStatus || 'pending',
+      status: 'pending_confirmation',
+      paymentStatus: 'pending',
     });
     return res.status(201).json({ success: true, booking: record, pricing: margin });
   } catch (error) {
@@ -262,8 +263,9 @@ router.post('/holidays/book', async (req, res) => {
       marginAmount: margin.marginAmount,
       marginPercentage: margin.marginPercentage,
       currency: payload.currency || 'KES',
-      status: payload.status || 'confirmed',
-      depositPaid: Boolean(payload.depositPaid || false),
+      status: 'pending_confirmation',
+      paymentStatus: 'pending',
+      depositPaid: false,
     });
     return res.status(201).json({ success: true, booking: record, pricing: margin });
   } catch (error) {
@@ -274,22 +276,81 @@ router.post('/holidays/book', async (req, res) => {
 router.post('/payments/intasend', async (req, res) => {
   try {
     const payload = req.body || {};
-    const bookingAmount = Number(payload.amount || payload.totalAmount || 0);
-    const margin = getMarginBreakdown(bookingAmount);
+    const bookingId = String(payload.bookingId || '').trim();
+    const bookingType = payload.bookingType === 'hotel' ||
+            payload.bookingType === 'holiday'
+        ? 'hotel'
+        : 'flight';
+    if (!bookingId) {
+      return res.status(400).json({
+        success: false,
+        error: 'bookingId is required to create a travel payment.',
+      });
+    }
+    if (payload.bookingConditionsReviewed !== true) {
+      return res.status(400).json({
+        success: false,
+        error: 'Review the booking cancellation and refund conditions before paying.',
+      });
+    }
+
+    const Booking =
+        bookingType === 'hotel' ? TravelHolidayBooking : TravelFlightBooking;
+    const booking = await Booking.findById(bookingId);
+    if (!booking) {
+      return res.status(404).json({ success: false, error: 'Booking not found.' });
+    }
+    if (booking.paymentStatus === 'paid') {
+      return res.status(409).json({
+        success: false,
+        error: 'This booking has already been paid.',
+      });
+    }
+
+    const bookingAmount = Number(booking.amount);
+    if (!Number.isFinite(bookingAmount) || bookingAmount <= 0) {
+      return res.status(409).json({
+        success: false,
+        error: 'The booking has no valid confirmed quote to pay.',
+      });
+    }
+
+    const submittedAmount = Number(payload.amount || payload.totalAmount || 0);
+    if (
+      Number.isFinite(submittedAmount) &&
+      submittedAmount > 0 &&
+      Math.round(submittedAmount * 100) !== Math.round(bookingAmount * 100)
+    ) {
+      return res.status(409).json({
+        success: false,
+        error: 'The booking amount changed. Refresh the booking before paying.',
+      });
+    }
+    const bookingCurrency = String(booking.currency || 'KES').toUpperCase();
+    const submittedCurrency = String(payload.currency || '').trim().toUpperCase();
+    if (submittedCurrency && submittedCurrency !== bookingCurrency) {
+      return res.status(409).json({
+        success: false,
+        error: 'The booking currency changed. Refresh the booking before paying.',
+      });
+    }
+
+    booking.bookingConditionsReviewed = true;
+    booking.bookingConditionsReviewedAt = new Date();
+    await booking.save();
+
     const checkout = await createCheckoutSession({
       candidate: payload.candidate || payload,
-      amount: margin.finalAmount,
-      currency: payload.currency || 'KES',
+      amount: bookingAmount,
+      currency: booking.currency || 'KES',
       paymentMethod: payload.paymentMethod || 'card',
-      title: payload.title || 'Travel Service Payment',
+      title: payload.title || `${bookingType} booking payment`,
       email: payload.email,
       phoneNumber: payload.phoneNumber,
       metadata: {
-        bookingId: payload.bookingId || '',
-        bookingType: payload.bookingType || 'flight',
-        baseAmount: bookingAmount,
-        marginPercentage: margin.marginPercentage,
-        marginAmount: margin.marginAmount,
+        bookingId,
+        bookingType,
+        amount: bookingAmount,
         ...payload.metadata,
       },
     });
@@ -320,7 +381,7 @@ router.get('/payments/status/:bookingId', async (req, res) => {
 });
 
 // Simple webhook handler for IntaSend payment notifications
-router.post('/payments/intasend/webhook', express.json({ type: '*/*' }), async (req, res) => {
+router.post('/payments/intasend/webhook', express.json({ type: '*/*' }), verifyPaymentWebhook, async (req, res) => {
   try {
     const event = req.body || {};
     // Example expected shape: { type: 'payment.completed', data: { metadata: { bookingId, bookingType }, amount, currency, payer } }
@@ -344,7 +405,8 @@ router.post('/payments/intasend/webhook', express.json({ type: '*/*' }), async (
     }
 
     // Mark payment verified
-    booking.status = 'payment_verified';
+    booking.paymentStatus = 'paid';
+    booking.status = 'pending_confirmation';
     booking.paymentDate = new Date();
     booking.paymentDetails = { raw: data };
     await booking.save();

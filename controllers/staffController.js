@@ -26,6 +26,7 @@ const { sendWhatsAppMessage } = require('../whatsapp');
 const whatsappCloudService = require('../services/whatsappCloudService');
 const WhatsAppMessageLog = require('../models/WhatsAppMessageLog');
 const { sendEmail } = require('../email');
+const { FRONTEND_URL } = require('../config');
 
 const CUSTOMER_ONLINE_WINDOW_MS = 90 * 1000;
 
@@ -845,7 +846,6 @@ async function listAssignments(req, res) {
 
 async function postMarketplaceJob(req, res) {
   try {
-    const baseUrl = process.env.BACKEND_URL || `${req.protocol}://${req.get('host')}`;
     const now = new Date();
     const jobId = `JOB-${now.getFullYear()}-${String(Date.now()).slice(-6)}`;
     const salaryValue = Number(req.body.salary) || 0;
@@ -955,7 +955,7 @@ async function postMarketplaceJob(req, res) {
         createdJob = await Job.create(jobPayload);
       }
       const responseJob = createdJob.toObject();
-      responseJob.shareUrl = `${baseUrl}/jobs/${createdJob.jobId}`;
+      responseJob.shareUrl = `${FRONTEND_URL}/jobs/${encodeURIComponent(createdJob.jobId)}`;
       return res.status(201).json({ success: true, data: responseJob });
     }
 
@@ -969,7 +969,7 @@ async function postMarketplaceJob(req, res) {
     await ensureDemoData();
     const job = {
       ...jobPayload,
-      shareUrl: `${baseUrl}/jobs/${jobId}`,
+      shareUrl: `${FRONTEND_URL}/jobs/${encodeURIComponent(jobId)}`,
     };
     memoryState.jobs.unshift(job);
     return res.status(201).json({ success: true, data: job });

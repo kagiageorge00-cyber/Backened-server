@@ -1,7 +1,8 @@
 const jwt = require('jsonwebtoken');
 const { verifyToken } = require('../services/authService');
+const { CUSTOMER_TERMS_VERSION } = require('../policyVersions');
 
-function authenticateToken(req, res, next) {
+function authenticateToken(req, res, next, { allowPendingTerms = false } = {}) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
 
@@ -30,6 +31,17 @@ function authenticateToken(req, res, next) {
 
   try {
     const decoded = verifyToken(token);
+    if (
+      decoded.role === 'customer' &&
+      decoded.termsVersion !== CUSTOMER_TERMS_VERSION &&
+      !allowPendingTerms
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: 'CURRENT_TERMS_REQUIRED',
+        message: 'Review and accept the current Terms of Use to continue.',
+      });
+    }
     req.user = decoded;
     next();
   } catch (error) {
@@ -37,4 +49,8 @@ function authenticateToken(req, res, next) {
   }
 }
 
-module.exports = { authenticateToken };
+function authenticateTokenAllowingTermsUpdate(req, res, next) {
+  return authenticateToken(req, res, next, { allowPendingTerms: true });
+}
+
+module.exports = { authenticateToken, authenticateTokenAllowingTermsUpdate };

@@ -94,4 +94,26 @@ describe('Marketplace job response compatibility', () => {
       'href="https://blissconnect.co.ke/jobs/JOB-2026-123456">View this job on Bliss Connect'
     );
   });
+
+  test('uses the job banner for Open Graph and Twitter previews', async () => {
+    Job.findOne.mockResolvedValue({
+      ...backendJob,
+      coverImage: 'https://cdn.example.test/jobs/banner.jpg',
+      images: ['https://cdn.example.test/jobs/other-photo.jpg'],
+    });
+
+    const response = await request(createApp()).get('/api/jobs/share/JOB-2026-123456');
+
+    expect(response.status).toBe(200);
+    expect(response.text).toContain(
+      '<meta property="og:image" content="https://cdn.example.test/jobs/banner.jpg">',
+    );
+    expect(response.text).toContain(
+      '<meta name="twitter:image" content="https://cdn.example.test/jobs/banner.jpg">',
+    );
+    expect(response.text).toContain(
+      '<link rel="canonical" href="https://blissconnect.co.ke/jobs/JOB-2026-123456">',
+    );
+    expect(response.text.match(/property="og:image" content=/g)).toHaveLength(1);
+  });
 });

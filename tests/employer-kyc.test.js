@@ -23,6 +23,10 @@ jest.mock('../models/Deployment', () => ({
   aggregate: jest.fn(),
 }));
 
+jest.mock('../models/Notification', () => ({
+  countDocuments: jest.fn(),
+}));
+
 jest.mock('../email', () => ({
   sendEmail: jest.fn(),
 }));
@@ -40,6 +44,7 @@ const Employer = require('../models/Employer');
 const EmployerNotification = require('../models/EmployerNotification');
 const Interview = require('../models/Interview');
 const Deployment = require('../models/Deployment');
+const Notification = require('../models/Notification');
 const employerRoutes = require('../routes/employers');
 
 describe('employer KYC endpoints', () => {
@@ -119,6 +124,7 @@ describe('employer KYC endpoints', () => {
       .mockResolvedValueOnce(2);
     Deployment.aggregate.mockResolvedValue([{ _id: null, total: 4500 }]);
     EmployerNotification.countDocuments.mockResolvedValue(7);
+    Notification.countDocuments.mockResolvedValue(0);
 
     const response = await request(app)
       .get('/api/employers/dashboard-stats')

@@ -188,6 +188,10 @@ const Candidate = require('./models/candidate');
 const User = require('./models/User');
 const Job = require('./models/Job');
 const SocialSharePost = require('./models/SocialSharePost');
+const {
+  getJobImages,
+  resolvePublicImageUrl,
+} = require('./utils/jobShare');
 
 async function ensureDefaultAdminUser() {
   try {
@@ -249,34 +253,40 @@ app.get('/jobs/:jobId', async (req, res) => {
     const title = job.jobTitle || job.title || 'Global Job Opportunity';
     const summary =
       job.jobSummary || job.description || 'Explore this opportunity on Bliss Connect.';
-    const images = [job.coverImage, ...(job.images || [])].filter(Boolean);
-    const previewImage = images[0] ||
-      'https://images.unsplash.com/photo-1521737604893-d14cc237f11d?auto=format&fit=crop&w=1200&q=80';
-    const shareUrl = `${BACKEND_URL}/jobs/${job.jobId}`;
+    const requestBaseUrl = `${req.protocol}://${req.get('host')}`;
+    const images = getJobImages(job)
+      .map((image) => resolvePublicImageUrl(image, requestBaseUrl))
+      .filter(Boolean);
+    const previewImage = images[0] || `${FRONTEND_URL}/og_image.png`;
     const jobViewUrl = `${FRONTEND_URL}/jobs/${encodeURIComponent(job.jobId)}`;
-
-    const imageMeta = images
-      .slice(0, 3)
-      .map((src) => `<meta property="og:image" content="${src}" />`)
-      .join('\n    ');
+    const shareUrl = jobViewUrl;
+    const safeTitle = escapeHtml(title);
+    const safeSummary = escapeHtml(summary);
+    const safeImage = escapeHtml(previewImage);
+    const safeShareUrl = escapeHtml(shareUrl);
+    const safeJobViewUrl = escapeHtml(jobViewUrl);
 
     const html = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${title}</title>
-    <meta name="description" content="${summary.replace(/"/g, '&quot;')}" />
-    <meta property="og:title" content="${title}" />
-    <meta property="og:description" content="${summary.replace(/"/g, '&quot;')}" />
-    <meta property="og:type" content="website" />
-    ${imageMeta}
-    <meta property="og:url" content="${shareUrl}" />
+    <title>${safeTitle} | Bliss Connect</title>
+    <meta name="description" content="${safeSummary}" />
+    <link rel="canonical" href="${safeShareUrl}" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <meta property="og:site_name" content="Bliss Connect" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeSummary}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:image" content="${safeImage}" />
+    <meta property="og:image:secure_url" content="${safeImage}" />
+    <meta property="og:image:alt" content="${safeTitle}" />
+    <meta property="og:url" content="${safeShareUrl}" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="${title}" />
-    <meta name="twitter:description" content="${summary.replace(/"/g, '&quot;')}" />
-    <meta name="twitter:image" content="${previewImage}" />
-    <meta name="robots" content="index,follow" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeSummary}" />
+    <meta name="twitter:image" content="${safeImage}" />
     <style>
       body { font-family: Inter, system-ui, sans-serif; margin: 0; background: #050b1a; color: #f8fafc; }
       .page { display: grid; place-items: center; padding: 24px; }
@@ -313,7 +323,7 @@ app.get('/jobs/:jobId', async (req, res) => {
     <div class="page">
       <article class="preview-card">
         <section class="hero">
-          <img id="heroImage" src="${previewImage}" alt="${title}" />
+          <img id="heroImage" src="${safeImage}" alt="${safeTitle}" />
           <div class="hero-label">Bliss Connect | Global Talent Marketplace</div>
         </section>
         <section class="thumbnails">
@@ -321,8 +331,8 @@ app.get('/jobs/:jobId', async (req, res) => {
             .slice(0, 3)
             .map(
               (src, index) => `
-              <button class="thumbnail${index === 0 ? ' active' : ''}" data-src="${src}" type="button">
-                <img src="${src}" alt="${title} photo ${index + 1}" />
+              <button class="thumbnail${index === 0 ? ' active' : ''}" data-src="${escapeHtml(src)}" type="button">
+                <img src="${escapeHtml(src)}" alt="${safeTitle} photo ${index + 1}" />
               </button>
             `,
             )
@@ -331,38 +341,38 @@ app.get('/jobs/:jobId', async (req, res) => {
         <div class="details">
           <div>
             <span class="brand-pill">Job preview</span>
-            <h1 class="title">${title}</h1>
+            <h1 class="title">${safeTitle}</h1>
             <p class="meta">
-              <span>${job.employerName || 'Company listing'}</span>
-              <span>${job.city || job.location || 'Remote / Global'}</span>
-              <span>${job.country || 'International'}</span>
-              <span>${job.employmentType || 'Flexible'}</span>
+              <span>${escapeHtml(job.employerName || 'Company listing')}</span>
+              <span>${escapeHtml(job.city || job.location || 'Remote / Global')}</span>
+              <span>${escapeHtml(job.country || 'International')}</span>
+              <span>${escapeHtml(job.employmentType || 'Flexible')}</span>
             </p>
-            <p class="summary">${summary}</p>
+            <p class="summary">${safeSummary}</p>
           </div>
           <div class="grid">
             <div class="card">
               <h3>Opportunity details</h3>
-              <p>Salary: ${job.currency || 'USD'} ${job.salary || 'Negotiable'}</p>
-              <p>Vacancies: ${job.numberOfVacancies || job.vacancies || 'Multiple'}</p>
-              <p>Deadline: ${job.applicationDeadline ? new Date(job.applicationDeadline).toLocaleDateString() : 'Open'}</p>
+              <p>Salary: ${escapeHtml(job.currency || 'USD')} ${escapeHtml(job.salary || 'Negotiable')}</p>
+              <p>Vacancies: ${escapeHtml(job.numberOfVacancies || job.vacancies || 'Multiple')}</p>
+              <p>Deadline: ${escapeHtml(job.applicationDeadline ? new Date(job.applicationDeadline).toLocaleDateString() : 'Open')}</p>
             </div>
             <div class="card">
               <h3>What makes it strong</h3>
               <ul>
                 <li>${job.jobSummary ? 'Clear role description' : 'High-demand global placement'}</li>
-                <li>${job.requiredSkills?.length ? job.requiredSkills.slice(0, 3).join(', ') : 'Flexible skill set'}</li>
-                <li>${job.workLocation || 'Flexible work mode'}</li>
+                <li>${escapeHtml(job.requiredSkills?.length ? job.requiredSkills.slice(0, 3).join(', ') : 'Flexible skill set')}</li>
+                <li>${escapeHtml(job.workLocation || 'Flexible work mode')}</li>
               </ul>
             </div>
           </div>
           <div class="button-row">
-            <a class="button primary" href="${jobViewUrl}">View this job on Bliss Connect</a>
+            <a class="button primary" href="${safeJobViewUrl}">View this job on Bliss Connect</a>
             <a class="button secondary" href="mailto:?subject=${encodeURIComponent('Job opportunity: ' + title)}&body=${encodeURIComponent(summary + '\n\n View this role: ' + shareUrl)}">Email link</a>
           </div>
         </div>
         <footer class="footer">
-          <span>Job ID: ${job.jobId}</span>
+          <span>Job ID: ${escapeHtml(job.jobId)}</span>
           <span>Shared via Bliss Connect</span>
         </footer>
       </article>
@@ -1231,6 +1241,10 @@ async function startServer() {
   const mongoUri = process.env.MONGO_URI || process.env.MONGODB_URI;
 
   try {
+    if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
+      throw new Error('JWT_SECRET is required in production.');
+    }
+
     if (!mongoUri) {
       if (process.env.NODE_ENV === 'production') {
         throw new Error('MONGO_URI or MONGODB_URI is required in production.');

@@ -124,6 +124,9 @@ function buildMessagePayload({
       android: {
         priority: 'HIGH',
         ttl: '86400s',
+        notification: {
+          icon: 'ic_bliss_notification',
+        },
       },
       apns: {
         headers: {

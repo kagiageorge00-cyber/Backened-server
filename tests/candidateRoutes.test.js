@@ -174,6 +174,7 @@ describe('Candidate portal routes', () => {
     expect(Candidate.findOne).toHaveBeenCalledWith({
       $or: [
         { uniqueCode: 'cand_4' },
+        { candidateId: 'cand_4' },
         { phone: 'cand_4' },
         { email: 'cand_4' }
       ]
@@ -181,7 +182,12 @@ describe('Candidate portal routes', () => {
   });
 
   test('PUT /api/candidates/:id updates candidate data', async () => {
-    Candidate.findOneAndUpdate.mockResolvedValue({ _id: 'cand_5', fullName: 'Updated Candidate' });
+    const candidate = {
+      _id: 'cand_5',
+      fullName: 'Original Candidate',
+      save: jest.fn().mockResolvedValue(true),
+    };
+    Candidate.findOne.mockResolvedValue(candidate);
 
     const app = express();
     app.use(express.json());
@@ -194,17 +200,14 @@ describe('Candidate portal routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.fullName).toBe('Updated Candidate');
-    expect(Candidate.findOneAndUpdate).toHaveBeenCalledWith(
-      {
-        $or: [
-          { uniqueCode: 'cand_5' },
-          { phone: 'cand_5' },
-          { email: 'cand_5' }
-        ]
-      },
-      { $set: { fullName: 'Updated Candidate' } },
-      { new: true }
-    );
+    expect(candidate.save).toHaveBeenCalled();
+    expect(Candidate.findOne).toHaveBeenCalledWith({
+      $or: [
+        { uniqueCode: 'cand_5' },
+        { phone: 'cand_5' },
+        { email: 'cand_5' }
+      ]
+    });
   });
 
   test('DELETE /api/candidates/:id removes a candidate', async () => {

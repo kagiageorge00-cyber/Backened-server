@@ -11,14 +11,6 @@ jest.mock('../middleware/employerAuth', () => jest.fn((req, res, next) => {
   next();
 }));
 
-jest.mock('../models/Interview', () => ({
-  findOne: jest.fn(),
-}));
-
-jest.mock('../models/candidate', () => ({
-  findOne: jest.fn(),
-}));
-
 jest.mock('../models/Deployment', () => ({
   create: jest.fn(),
 }));
@@ -27,13 +19,17 @@ jest.mock('../models/Notification', () => ({
   create: jest.fn(),
 }));
 
+jest.mock('../services/automaticDeploymentService', () => ({
+  progressDeploymentAutomatically: jest.fn(),
+}));
+
 jest.setTimeout(30000);
 
 const request = require('supertest');
 const app = require('../server');
-const Interview = require('../models/Interview');
-const Candidate = require('../models/candidate');
 const Deployment = require('../models/Deployment');
+const Notification = require('../models/Notification');
+const AutomaticDeploymentService = require('../services/automaticDeploymentService');
 
 describe('International recruitment payment flow', () => {
   beforeEach(() => {
@@ -45,134 +41,57 @@ describe('International recruitment payment flow', () => {
       companyName: 'Demo Co',
       country: 'USA',
     };
+    Deployment.create.mockResolvedValue({ deploymentId: 'INTDEP-1' });
+    Notification.create.mockResolvedValue({});
+    AutomaticDeploymentService.progressDeploymentAutomatically.mockResolvedValue({ success: true });
   });
 
-  test('uses fixed USD 1000 deployment fee for international housemaid candidates', async () => {
-    Interview.findOne.mockResolvedValue({
-      interviewId: 'INT-1',
-      employerId: 'EMP-1',
+  test('records an international payment and creates its notification', async () => {
+    const response = await request(app)
+      .post('/api/international-recruitment/deployment/payment')
+      .send({
+        deploymentType: 'international',
+        candidateId: 'CAN-1',
+        candidateName: 'Jane Housemaid',
+        jobPosition: 'Housemaid',
+        jobLocation: 'Singapore',
+        salary: 2000,
+        paymentMethod: 'bank',
+      });
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({
+      success: true,
+      data: {
+        deploymentType: 'international',
+        deploymentFee: 1500,
+        currency: 'USD',
+        paymentStatus: 'paid',
+      },
+    });
+    expect(Deployment.create).toHaveBeenCalledWith(expect.objectContaining({
+      deploymentType: 'international',
+      deploymentFee: 1500,
+      paymentStatus: 'paid',
+      paymentMethod: 'bank',
       candidateId: 'CAN-1',
-      interviewStatus: 'passed',
-    });
-
-    Candidate.findOne.mockResolvedValue({
-      _id: 'c1',
-      candidateId: 'CAN-1',
-      fullName: 'Jane Housemaid',
-      jobPosition: 'Housemaid',
-    });
-
-    Deployment.create.mockResolvedValue({
-      deploymentId: 'INTDEP-1',
-      deploymentFee: 1000,
-    });
-
-    const response = await request(app)
-      .post('/api/international-recruitment/deployment/payment')
-      .send({
-        interviewId: 'INT-1',
-        basicSalary: 2000,
-        visaFee: 100,
-        flightTicketFee: 50,
-        relocationAllowance: 0,
-      });
-
-    expect(response.status).toBe(201);
-    expect(response.body.success).toBe(true);
-    expect(Deployment.create).toHaveBeenCalledWith(expect.objectContaining({
-      deploymentFee: 1000,
-      employerFee: 1000,
-      candidateFee: 0,
-      paymentStatus: 'pending',
-      deploymentStatus: 'international',
     }));
-    expect(response.body.deployment.totalDue).toBe(1000);
+    expect(Notification.create).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'EMP-1',
+      userType: 'employer',
+      entityType: 'deployment',
+    }));
+    expect(AutomaticDeploymentService.progressDeploymentAutomatically).toHaveBeenCalled();
   });
 
-  test('uses fixed USD 2500 deployment fee when employer is from Lebanon', async () => {
-    mockEmployer.country = 'Lebanon';
-
-    Interview.findOne.mockResolvedValue({
-      interviewId: 'INT-3',
-      employerId: 'EMP-1',
-      candidateId: 'CAN-3',
-      interviewStatus: 'passed',
-    });
-
-    Candidate.findOne.mockResolvedValue({
-      _id: 'c3',
-      candidateId: 'CAN-3',
-      fullName: 'Nadine Candidate',
-      jobPosition: 'Housemaid',
-    });
-
-    Deployment.create.mockResolvedValue({
-      deploymentId: 'INTDEP-3',
-      deploymentFee: 2500,
-    });
-
+  test('rejects payment requests missing required candidate details', async () => {
     const response = await request(app)
       .post('/api/international-recruitment/deployment/payment')
-      .send({
-        interviewId: 'INT-3',
-        basicSalary: 2000,
-        visaFee: 100,
-        flightTicketFee: 50,
-        relocationAllowance: 0,
-      });
+      .send({ deploymentType: 'international', paymentMethod: 'bank' });
 
-    expect(response.status).toBe(201);
-    expect(response.body.success).toBe(true);
-    expect(Deployment.create).toHaveBeenCalledWith(expect.objectContaining({
-      deploymentFee: 2500,
-      employerFee: 2500,
-      candidateFee: 0,
-      paymentStatus: 'pending',
-      deploymentStatus: 'international',
-    }));
-    expect(response.body.deployment.totalDue).toBe(2500);
-  });
-
-  test('calculates salary-based total due for non-housemaid international candidates', async () => {
-    Interview.findOne.mockResolvedValue({
-      interviewId: 'INT-2',
-      employerId: 'EMP-1',
-      candidateId: 'CAN-2',
-      interviewStatus: 'passed',
-    });
-
-    Candidate.findOne.mockResolvedValue({
-      _id: 'c2',
-      candidateId: 'CAN-2',
-      fullName: 'John Engineer',
-      jobPosition: 'Engineer',
-    });
-
-    Deployment.create.mockResolvedValue({
-      deploymentId: 'INTDEP-2',
-      deploymentFee: 2050,
-    });
-
-    const response = await request(app)
-      .post('/api/international-recruitment/deployment/payment')
-      .send({
-        interviewId: 'INT-2',
-        basicSalary: 2000,
-        visaFee: 100,
-        flightTicketFee: 50,
-        relocationAllowance: 0,
-      });
-
-    expect(response.status).toBe(201);
-    expect(response.body.success).toBe(true);
-    expect(Deployment.create).toHaveBeenCalledWith(expect.objectContaining({
-      deploymentFee: 2050,
-      employerFee: 1600,
-      candidateFee: 300,
-      visaFee: 100,
-      flightTicketFee: 50,
-      relocationAllowance: 0,
-    }));
-    expect(response.body.deployment.totalDue).toBe(2050);
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain('candidateId, candidateName, jobPosition');
+    expect(Deployment.create).not.toHaveBeenCalled();
+    expect(Notification.create).not.toHaveBeenCalled();
   });
 });

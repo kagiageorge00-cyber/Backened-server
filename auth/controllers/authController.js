@@ -11,6 +11,7 @@ const CustomerAuthSession = require('../../models/CustomerAuthSession');
 const whatsappCloudService = require('../../services/whatsappCloudService');
 const whatsappContactService = require('../../services/whatsappContactService');
 const crypto = require('crypto');
+const { CUSTOMER_TERMS_VERSION } = require('../policyVersions');
 
 const authRepository = new AuthRepository();
 
@@ -20,7 +21,8 @@ function buildUserPayload(user) {
     user.location &&
       user.phone &&
       user.whatsapp &&
-      user.termsAccepted,
+    user.termsAccepted &&
+    user.termsVersion === CUSTOMER_TERMS_VERSION,
   );
   return {
     id: user._id?.toString?.() || user.id,
@@ -41,6 +43,7 @@ function buildUserPayload(user) {
         : [],
     profileComplete,
     termsAccepted: Boolean(user.termsAccepted),
+    termsVersion: user.termsVersion || '',
     notificationsConsent: Boolean(user.notificationsConsent),
     marketingConsent: Boolean(user.marketingConsent),
     authProvider: user.authProvider || 'password',
@@ -53,7 +56,6 @@ function buildUserPayload(user) {
   };
 }
 
-const CUSTOMER_TERMS_VERSION = '2026-10-25';
 const CUSTOMER_SERVICES = new Set([
   'Overseas job recruitment and applications',
   'Visa processing and ticketing',
@@ -123,6 +125,9 @@ function validateCustomerProfile(body, { requirePassword = false } = {}) {
     errors.push('Choose services from the available Bliss Connect service list.');
   }
   if (body.termsAccepted !== true) errors.push('You must agree to the Terms and Privacy Policy.');
+  if (body.termsVersion !== CUSTOMER_TERMS_VERSION) {
+    errors.push('Review and accept the current Terms of Use.');
+  }
   if (body.notificationsConsent !== true) {
     errors.push('You must agree to receive service notifications.');
   }
@@ -201,6 +206,7 @@ async function issueCustomerTokens(user, role = 'customer') {
       sub: user._id.toString(),
       blissId: user.blissId,
       role,
+      termsVersion: user.termsVersion || '',
     }),
     refreshToken,
   };
@@ -669,6 +675,7 @@ async function logout(req, res) {
 }
 
 module.exports = {
+  CUSTOMER_TERMS_VERSION,
   register,
   registerCustomer,
   completeCustomerProfile,

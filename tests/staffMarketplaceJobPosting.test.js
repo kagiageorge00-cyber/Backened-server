@@ -1,6 +1,7 @@
 const staffController = require('../controllers/staffController');
 const Job = require('../models/Job');
 const JobCommissionMetadata = require('../models/JobCommissionMetadata');
+const { FRONTEND_URL } = require('../config');
 
 describe('Staff marketplace job posting', () => {
   test('accepts the current staff form payload without required optional fields', async () => {
@@ -39,6 +40,7 @@ describe('Staff marketplace job posting', () => {
     }));
 
     const postedJob = res.json.mock.calls[0][0].data;
+    expect(new URL(postedJob.shareUrl).origin).toBe(FRONTEND_URL);
     await expect(new Job(postedJob).validate()).resolves.toBeUndefined();
   });
 

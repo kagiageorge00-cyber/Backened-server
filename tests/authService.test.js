@@ -1,4 +1,8 @@
-const { identifyLoginMethod, buildBlissId } = require('../auth/services/authService');
+const {
+  identifyLoginMethod,
+  buildBlissId,
+  signAccessToken,
+} = require('../auth/services/authService');
 const {
   compareAndUpgradeLegacyPassword,
   isValidBlissAppPasswordHash,
@@ -8,6 +12,11 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const CustomerUser = require('../models/BlissCommunicationUser');
 const {
+  authenticateToken,
+  authenticateTokenAllowingTermsUpdate,
+} = require('../auth/middleware/authMiddleware');
+const {
+  CUSTOMER_TERMS_VERSION,
   buildUserPayload,
   enableCustomerNotifications,
   validateCustomerProfile,
@@ -35,6 +44,7 @@ describe('auth service helpers', () => {
       email: 'customer@example.test',
       services: [],
       termsAccepted: true,
+      termsVersion: CUSTOMER_TERMS_VERSION,
       notificationsConsent: true,
     });
 
@@ -46,6 +56,7 @@ describe('auth service helpers', () => {
         _id: { toString: () => 'customer-1' },
         blissId: 'BLISS-2026-000001',
         termsAccepted: true,
+        termsVersion: CUSTOMER_TERMS_VERSION,
       }),
     ).toMatchObject({
       profileComplete: true,
@@ -64,6 +75,7 @@ describe('auth service helpers', () => {
       whatsapp: '+254700000001',
       email: 'customer@example.test',
       termsAccepted: true,
+      termsVersion: CUSTOMER_TERMS_VERSION,
       notificationsConsent: true,
     });
 
@@ -74,6 +86,7 @@ describe('auth service helpers', () => {
         _id: { toString: () => 'customer-1' },
         blissId: 'BLISS-2026-000001',
         termsAccepted: true,
+        termsVersion: CUSTOMER_TERMS_VERSION,
         marketingConsent: true,
       }),
     ).toMatchObject({
@@ -82,6 +95,59 @@ describe('auth service helpers', () => {
       notificationsConsent: true,
       notificationChannels: ['in_app', 'fcm'],
     });
+  });
+
+  it('requires current terms acceptance and marks older agreements incomplete', () => {
+    const oldTerms = validateCustomerProfile({
+      fullName: 'Test Customer',
+      location: 'Nairobi, Kenya',
+      phone: '+254700000000',
+      whatsapp: '+254700000001',
+      email: 'customer@example.test',
+      termsAccepted: true,
+      termsVersion: '2026-10-25',
+      notificationsConsent: true,
+    });
+
+    expect(oldTerms.isValid).toBe(false);
+    expect(oldTerms.errors).toContain(
+      'Review and accept the current Terms of Use.',
+    );
+    expect(
+      buildUserPayload({
+        _id: { toString: () => 'customer-1' },
+        fullName: 'Test Customer',
+        location: 'Nairobi, Kenya',
+        phone: '+254700000000',
+        whatsapp: '+254700000001',
+        termsAccepted: true,
+        termsVersion: '2026-10-25',
+      }).profileComplete,
+    ).toBe(false);
+  });
+
+  it('blocks stale customer tokens except for terms reacceptance and logout', () => {
+    const token = signAccessToken({
+      sub: 'customer-1',
+      role: 'customer',
+      termsVersion: '2026-10-25',
+    });
+    const req = { headers: { authorization: `Bearer ${token}` } };
+    const res = {
+      status: jest.fn().mockReturnThis(),
+      json: jest.fn(),
+    };
+    const next = jest.fn();
+
+    authenticateToken(req, res, next);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'CURRENT_TERMS_REQUIRED' }),
+    );
+    expect(next).not.toHaveBeenCalled();
+
+    authenticateTokenAllowingTermsUpdate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('persists explicit customer notification consent and enables push channels', async () => {
