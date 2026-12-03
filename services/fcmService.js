@@ -116,7 +116,7 @@ function buildMessagePayload({
         notification: {
           title,
           body: message,
-          icon: '/icons/Icon-192.png',
+          icon: '/icons/bliss-connect-192.png',
           ...(image ? { image } : {}),
         },
         ...(link ? { fcmOptions: { link } } : {}),

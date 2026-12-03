@@ -21,6 +21,9 @@ describe('FCM message payload', () => {
       Urgency: 'high',
       TTL: '86400',
     });
+    expect(payload.message.webpush.notification.icon).toBe(
+      '/icons/bliss-connect-192.png',
+    );
   });
 
   it('includes the message text in the notification preview', () => {
