@@ -17,6 +17,14 @@ jest.mock('../models/Conversation', () => ({
   create: jest.fn(),
 }));
 
+jest.mock('../models/Deployment', () => ({
+  create: jest.fn(),
+}));
+
+jest.mock('../models/PaymentRecord', () => ({
+  findOneAndUpdate: jest.fn(),
+}));
+
 jest.mock('../middleware/employerAuth', () => jest.fn((req, res, next) => {
   req.employer = {
     employerId: 'EMP-1',
@@ -59,12 +67,14 @@ const Employer = require('../models/Employer');
 const Interview = require('../models/Interview');
 const Conversation = require('../models/Conversation');
 const interviewsRouter = require('../routes/interviews');
+const deploymentsRouter = require('../routes/deployments');
 
 describe('Interview booking candidate lookup', () => {
   const app = express();
 
   app.use(express.json());
   app.use('/api/interviews', interviewsRouter);
+  app.use('/api/deployments', deploymentsRouter);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -111,6 +121,42 @@ describe('Interview booking candidate lookup', () => {
         interviewType: 'video',
         meetingLink: null,
         chatChannelId: 'conversation-1',
+      }),
+    );
+  });
+
+  test('requests an interview through the deployments API using a candidate Mongo ID', async () => {
+    const candidateId = '507f1f77bcf86cd799439011';
+    Candidate.findOne.mockResolvedValue({
+      _id: candidateId,
+      candidateId: 'CAND-2026-3741',
+      uniqueCode: 'CAND-2026-3741',
+      fullName: 'Esther Lorna Kombo',
+      isVerified: true,
+      status: 'available',
+    });
+    Interview.create.mockImplementation(async (interview) => interview);
+
+    const response = await request(app)
+      .post('/api/deployments/request')
+      .send({
+        candidateId,
+        deploymentId: 'DEP-123',
+        interviewDate: '2026-11-02',
+        interviewTime: '8:35 AM',
+        interviewType: 'video',
+        notes: 'Interview details',
+      });
+
+    expect(response.status).toBe(201);
+    expect(Candidate.findOne).toHaveBeenCalledWith({
+      $or: expect.arrayContaining([{ _id: candidateId }]),
+    });
+    expect(Interview.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: 'CAND-2026-3741',
+        interviewTime: '8:35 AM',
+        interviewType: 'video',
       }),
     );
   });

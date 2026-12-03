@@ -53,7 +53,7 @@ const createInterviewNotification = async ({
   });
 };
 
-router.post('/request', employerAuth, async (req, res) => {
+async function requestInterview(req, res) {
   try {
     const employer = req.employer;
     if (!employer || employer.status !== 'active' || !['verified_employer', 'active_employer'].includes(employer.verificationStatus)) {
@@ -131,7 +131,9 @@ router.post('/request', employerAuth, async (req, res) => {
     console.error('Interview request error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+router.post('/request', employerAuth, requestInterview);
 
 router.get('/', employerAuth, async (req, res) => {
   try {
@@ -365,3 +367,4 @@ router.post('/:interviewId/meeting', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.requestInterview = requestInterview;

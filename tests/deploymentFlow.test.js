@@ -136,4 +136,34 @@ describe('Deployment flow end to end', () => {
       { new: true, upsert: true, setDefaultsOnInsert: true },
     );
   });
+
+  test('creates a deployment when the candidate is identified by Mongo ID', async () => {
+    const mongoCandidateId = '507f1f77bcf86cd799439011';
+    Candidate.findOne.mockResolvedValue({
+      _id: mongoCandidateId,
+      uniqueCode: 'CAND-2026-3741',
+      status: 'available',
+      isVerified: true,
+      fullName: 'Test Candidate',
+    });
+    Deployment.create.mockImplementation(async (deployment) => deployment);
+
+    const response = await request(app)
+      .post('/api/deployments/create')
+      .send({ candidateId: mongoCandidateId });
+
+    expect(response.status).toBe(201);
+    expect(Candidate.findOne).toHaveBeenCalledWith({
+      $or: [
+        { candidateId: mongoCandidateId },
+        { uniqueCode: mongoCandidateId },
+        { phone: mongoCandidateId },
+        { email: mongoCandidateId },
+        { _id: mongoCandidateId },
+      ],
+    });
+    expect(Deployment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ candidateId: 'CAND-2026-3741' }),
+    );
+  });
 });

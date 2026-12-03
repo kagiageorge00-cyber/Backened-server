@@ -9,6 +9,8 @@ const { createAdaptiveStorage } = require('./upload');
 const { buildDeploymentSummary, calculateDeploymentFees } = require('../services/localRecruitmentService');
 const DeploymentNotificationService = require('../services/deploymentNotificationService');
 const { createNotification } = require('../utils/notificationHelper');
+const { findCandidateByIdentifier } = require('../utils/candidateLookup');
+const interviewsRouter = require('./interviews');
 
 const receiptUpload = multer({
   storage: createAdaptiveStorage(),
@@ -58,14 +60,7 @@ router.post('/create', async (req, res) => {
     const { candidateId, candidateName, candidateCountry, jobPosition, isInternational } = req.body;
     if (!candidateId) return res.status(400).json({ success: false, error: 'candidateId required' });
 
-    const candidate = await Candidate.findOne({
-      $or: [
-        { candidateId },
-        { uniqueCode: candidateId },
-        { phone: candidateId },
-        { email: candidateId },
-      ],
-    });
+    const candidate = await findCandidateByIdentifier(Candidate, candidateId);
     if (!candidate) {
       return res.status(404).json({ success: false, error: 'Candidate not found' });
     }
@@ -90,6 +85,8 @@ router.post('/create', async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+router.post('/request', interviewsRouter.requestInterview);
 
 router.get('/employer/:employerId', async (req, res) => {
   try {
