@@ -499,6 +499,8 @@ const SocketManager = require('./inbox/socket/socketManager');
 const travelRoutes = require('./routes/travelRoutes');
 const staffPortalRoutes = require('./routes/staffPortal');
 const medicalRoutes = require('./routes/medical');
+const marketingVideoRoutes = require('./routes/marketingVideos');
+const marketingAssetRoutes = require('./routes/marketingAssets');
 // Admin WhatsApp routes (campaign management)
 let whatsappAdminRoutes;
 let whatsappAdminAuth;
@@ -560,6 +562,8 @@ app.use('/api/agents', agentsRoutes);
 app.use('/api/agent', agentsRoutes);
 app.use('/api/agent-portal', agentPortalRoutes);
 app.use('/api/medical', medicalRoutes);
+app.use('/api/marketing', marketingVideoRoutes);
+app.use('/api/marketing', marketingAssetRoutes);
 app.get('/api/marketplace/:jobId', async (req, res, next) => {
   const { jobId } = req.params;
   const reservedSegments = new Set(['candidates', 'search', 'profile', 'jobs', 'auth', 'messages', 'contracts', 'notifications']);
