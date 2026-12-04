@@ -151,15 +151,20 @@ router.post('/:deploymentId/pay', async (req, res) => {
 
     const isInternational = req.body.isInternational === true || req.body.isInternational === 'true';
     const isHousemaid = /house\s*maid|domestic worker|domestic helper/i.test(dep.jobPosition || '');
-    if (paymentMethod === 'paypal' && isInternational && !isHousemaid) {
+    const resolvedPaymentMethod = paymentMethod || 'bank_transfer';
+    if (resolvedPaymentMethod === 'paypal' && isInternational && !isHousemaid) {
       return res.status(400).json({ success: false, error: 'PayPal checkout is only available for local deployments and international housemaid deployments' });
     }
     const localFees = calculateDeploymentFees(grossSalary || dep.deploymentFee || amount);
     const fees = isInternational
       ? { ...localFees, totalDue: Number(amount), currency: 'USD' }
       : localFees;
-    if (!referenceNumber || !receiptUrl) {
-      return res.status(400).json({ success: false, error: 'Payment reference and receipt URL are required' });
+    if (!referenceNumber) {
+      return res.status(400).json({ success: false, error: 'Payment reference is required' });
+    }
+    const receiptRequired = ['bank', 'bank_transfer', 'paypal'].includes(resolvedPaymentMethod);
+    if (receiptRequired && !receiptUrl) {
+      return res.status(400).json({ success: false, error: 'A receipt URL is required for this payment method' });
     }
 
     const pr = await saveDeploymentPaymentRecord({
@@ -167,24 +172,24 @@ router.post('/:deploymentId/pay', async (req, res) => {
       employerId: employer.employerId,
       amount: amount || fees.totalDue,
       currency: fees.currency,
-      paymentMethod: paymentMethod || 'bank_transfer',
+      paymentMethod: resolvedPaymentMethod,
       referenceNumber,
     });
 
     dep.paid = false;
     dep.paymentStatus = 'submitted';
     dep.referenceNumber = referenceNumber;
-    dep.receiptUrl = receiptUrl;
+    dep.receiptUrl = receiptUrl || null;
     dep.currentStage = 'Payment';
     dep.deploymentFee = fees.totalDue;
-    dep.paymentMethod = paymentMethod || 'bank_transfer';
+    dep.paymentMethod = resolvedPaymentMethod;
     await dep.save();
     await DeploymentNotificationService.notifyPaymentSubmitted(
       deploymentId,
       employer.employerId,
     );
 
-    return res.json({ success: true, payment: pr, deployment: dep, fees, summary: buildDeploymentSummary({ candidateName: candidateName || dep.candidateName || 'Candidate', grossSalary: grossSalary || dep.deploymentFee || amount, paymentMethod: paymentMethod || 'bank_transfer' }) });
+    return res.json({ success: true, payment: pr, deployment: dep, fees, summary: buildDeploymentSummary({ candidateName: candidateName || dep.candidateName || 'Candidate', grossSalary: grossSalary || dep.deploymentFee || amount, paymentMethod: resolvedPaymentMethod }) });
   } catch (err) {
     console.error('Deployment pay error:', err);
     return res.status(500).json({ success: false, error: err.message });

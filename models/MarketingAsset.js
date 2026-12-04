@@ -1,7 +1,12 @@
 const mongoose = require('mongoose');
 
 const marketingAssetSchema = new mongoose.Schema({
-  kind: { type: String, enum: ['image', 'music'], required: true, index: true },
+  kind: {
+    type: String,
+    enum: ['image', 'music', 'voiceover'],
+    required: true,
+    index: true,
+  },
   audience: {
     type: String,
     enum: ['shared', 'candidate', 'employer'],

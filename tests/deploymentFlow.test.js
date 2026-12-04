@@ -137,6 +137,56 @@ describe('Deployment flow end to end', () => {
     );
   });
 
+  test('accepts an M-Pesa payment reference without a receipt', async () => {
+    const depRecord = {
+      deploymentId: 'DEP-MPESA',
+      employerId: 'EMP-1',
+      deploymentFee: 1200,
+      isInternational: false,
+      save: jest.fn().mockResolvedValue(true),
+    };
+    Deployment.findOne.mockResolvedValue(depRecord);
+    PaymentRecord.findOneAndUpdate.mockResolvedValue({
+      paymentId: 'PAY-MPESA',
+      deploymentId: 'DEP-MPESA',
+    });
+
+    const response = await request(app)
+      .post('/api/deployments/DEP-MPESA/pay')
+      .send({
+        amount: 1200,
+        paymentMethod: 'mobile',
+        referenceNumber: 'MPESA-12345',
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.success).toBe(true);
+    expect(depRecord.referenceNumber).toBe('MPESA-12345');
+    expect(depRecord.receiptUrl).toBeNull();
+    expect(depRecord.save).toHaveBeenCalled();
+  });
+
+  test('requires a receipt for bank payments', async () => {
+    Deployment.findOne.mockResolvedValue({
+      deploymentId: 'DEP-BANK',
+      employerId: 'EMP-1',
+      deploymentFee: 1200,
+      save: jest.fn(),
+    });
+
+    const response = await request(app)
+      .post('/api/deployments/DEP-BANK/pay')
+      .send({
+        amount: 1200,
+        paymentMethod: 'bank',
+        referenceNumber: 'BANK-12345',
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/receipt URL is required/i);
+    expect(PaymentRecord.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   test('creates a deployment when the candidate is identified by Mongo ID', async () => {
     const mongoCandidateId = '507f1f77bcf86cd799439011';
     Candidate.findOne.mockResolvedValue({
