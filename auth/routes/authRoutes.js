@@ -18,5 +18,6 @@ router.post('/forgot-password', authController.forgotPassword);
 router.post('/reset-password', authController.resetPassword);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authenticateTokenAllowingTermsUpdate, authController.logout);
+router.get('/marketing/unsubscribe', authController.unsubscribeMarketing);
 
 module.exports = router;

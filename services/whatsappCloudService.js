@@ -474,10 +474,22 @@ async function sendTestMessage(to, message = 'Bliss Connect test message. WhatsA
  * @param {string} languageCode - Language code (default: 'en')
  * @returns {Promise<Object>}
  */
-async function sendTemplateMessage(phoneNumber, templateName, parameters = [], languageCode = 'en') {
+async function sendTemplateMessage(
+  phoneNumber,
+  templateName,
+  parameters = [],
+  languageCode = 'en',
+  options = {},
+) {
   try {
     if (!validateConfig()) {
       throw new Error('WhatsApp Cloud API not configured');
+    }
+
+    const imageUrl = String(options.imageUrl || '').trim();
+    const buttonUrlParameter = String(options.buttonUrlParameter || '').trim();
+    if (imageUrl && !/^https:\/\//i.test(imageUrl)) {
+      throw new Error('WhatsApp campaign image must use HTTPS');
     }
 
     const url = `${API_BASE_URL}/${PHONE_NUMBER_ID}/messages`;
@@ -494,13 +506,29 @@ async function sendTemplateMessage(phoneNumber, templateName, parameters = [], l
       },
     };
 
+    const components = [];
+    if (imageUrl) {
+      components.push({
+        type: 'header',
+        parameters: [{ type: 'image', image: { link: imageUrl } }],
+      });
+    }
     if (parameters.length > 0) {
-      payload.template.components = [
-        {
+      components.push({
           type: 'body',
           parameters: parameters.map(param => ({ type: 'text', text: String(param) })),
-        },
-      ];
+      });
+    }
+    if (buttonUrlParameter) {
+      components.push({
+        type: 'button',
+        sub_type: 'url',
+        index: '0',
+        parameters: [{ type: 'text', text: buttonUrlParameter }],
+      });
+    }
+    if (components.length > 0) {
+      payload.template.components = components;
     }
 
     const response = await fetch(url, {

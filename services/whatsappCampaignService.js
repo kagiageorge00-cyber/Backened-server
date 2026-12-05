@@ -71,6 +71,8 @@ async function createCampaign(campaignData) {
       message,
       templateName,
       templateParameters,
+      imageUrl,
+      buttonUrlParameter,
       audienceTags,
       sendMode,
       scheduledAt,
@@ -87,6 +89,8 @@ async function createCampaign(campaignData) {
       message,
       templateName: templateName || '',
       templateParameters: templateParameters || [],
+      imageUrl: imageUrl || '',
+      buttonUrlParameter: buttonUrlParameter || '',
       audienceTags: audienceTags || [],
       sendMode: sendMode || 'immediate',
       scheduledAt: sendMode === 'scheduled' ? scheduledAt : null,
@@ -219,10 +223,7 @@ async function queueCampaign(campaignId, options = {}) {
     let query = {
       optedOut: false,
       optedIn: true,
-      $or: [
-        { marketingOptIn: true },
-        { marketingOptIn: { $exists: false } },
-      ],
+      marketingOptIn: true,
     };
     if (campaign.audienceTags.length > 0) {
       query.tags = { $in: campaign.audienceTags };
@@ -249,6 +250,8 @@ async function queueCampaign(campaignId, options = {}) {
       messageType: campaign.templateName ? 'template' : 'text',
       templateName: campaign.templateName,
       templateParams: campaign.templateParameters,
+      imageUrl: campaign.imageUrl,
+      buttonUrlParameter: campaign.buttonUrlParameter,
       status: 'pending',
     }));
 

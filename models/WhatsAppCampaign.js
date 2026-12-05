@@ -5,6 +5,8 @@ const whatsappCampaignSchema = new mongoose.Schema({
   message: { type: String, required: true },
   templateName: { type: String, default: '' },
   templateParameters: [{ type: String, trim: true }],
+  imageUrl: { type: String, default: '' },
+  buttonUrlParameter: { type: String, default: '' },
   audienceTags: [{ type: String, trim: true }],
   sendMode: { type: String, enum: ['immediate', 'scheduled'], default: 'immediate' },
   scheduledAt: { type: Date, default: null },

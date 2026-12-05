@@ -10,6 +10,10 @@ const {
   createOfficeVisitBooking,
   getOfficeVisitBookings,
 } = require('./services/officeVisitBookingService');
+const { queuePushNotification } = require('./utils/notificationHelper');
+const {
+  startOfficeVisitReminderScheduler,
+} = require('./services/officeVisitReminderService');
 require('dotenv').config();
 
 let helmet;
@@ -1041,9 +1045,43 @@ app.post('/api/medical/book', async (req, res) => {
 // ======================
 // OFFICE VISIT BOOKINGS
 // ======================
+function queueOfficeVisitBookingNotifications(booking) {
+  const bookingId = String(booking._id);
+  const userId = String(booking.email || booking.userId || '').trim();
+
+  if (userId) {
+    queuePushNotification({
+      userId,
+      userType: 'candidate',
+      title: 'Office appointment booked',
+      message: `Your office appointment for ${booking.preferredDate} at ${booking.preferredTime} has been received.`,
+      type: 'office_appointment_booked',
+      category: 'support',
+      actionUrl: '/office-appointments',
+      entityType: 'office_appointment',
+      entityId: bookingId,
+      candidateName: booking.fullName,
+    }, 'Office appointment booker push notification');
+  }
+
+  queuePushNotification({
+    userId: 'admin',
+    userType: 'admin',
+    title: 'New office appointment',
+    message: `${booking.fullName || 'A customer'} booked an office appointment for ${booking.preferredDate} at ${booking.preferredTime}.`,
+    type: 'office_appointment_booked',
+    category: 'support',
+    actionUrl: '/admin/office-appointments',
+    entityType: 'office_appointment',
+    entityId: bookingId,
+    candidateName: booking.fullName,
+  }, 'Office appointment admin push notification');
+}
+
 app.post('/api/office-visit-bookings', async (req, res) => {
   try {
     const booking = await createOfficeVisitBooking(req.body);
+    queueOfficeVisitBookingNotifications(booking);
     res.status(201).json({
       success: true,
       booking,
@@ -1061,6 +1099,7 @@ app.post('/api/office-visit-bookings', async (req, res) => {
 app.post('/api/office/apply', async (req, res) => {
   try {
     const booking = await createOfficeVisitBooking(req.body);
+    queueOfficeVisitBookingNotifications(booking);
     res.status(201).json({
       success: true,
       booking,
@@ -1262,6 +1301,7 @@ async function startServer() {
       await require('./services/paymentRetentionService').initializePaymentRetention();
       await ensureDefaultAdminUser();
       logger.info('MongoDB Connected');
+      startOfficeVisitReminderScheduler();
       await startWhatsAppQueueWorker();
     }
   } catch (error) {

@@ -1835,56 +1835,23 @@ async function listChatFollowUps(req, res) {
 }
 
 async function broadcast(req, res) {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({ success: false, error: 'Campaign delivery requires the database connection.' });
+  }
   try {
-    const {
-      subject,
-      message,
-      templateName,
-      templateParameters = [],
-      targetGroup = 'all_contacted_users',
-    } = req.body || {};
-    if (!subject?.trim() || !message?.trim()) {
-      return res.status(400).json({ success: false, error: 'Campaign subject and message are required' });
-    }
-    if (!templateName?.trim()) {
-      return res.status(400).json({
-        success: false,
-        error: 'An approved WhatsApp template name is required for a campaign.',
-      });
-    }
-    if (!Array.isArray(templateParameters)) {
-      return res.status(400).json({ success: false, error: 'templateParameters must be an array of strings' });
-    }
-    if (mongoose.connection.readyState !== 1) {
-      return res.status(503).json({ success: false, error: 'Campaign delivery requires the database and WhatsApp campaign service' });
-    }
-    const campaignService = require('../services/whatsappCampaignService');
-    const tagsByAudience = {
-      all_contacted_users: [],
-      active_applicants: ['active_applicant'],
-      interested_employers: ['interested_employer'],
-    };
-    if (!Object.prototype.hasOwnProperty.call(tagsByAudience, targetGroup)) {
-      return res.status(400).json({ success: false, error: 'Unsupported campaign audience' });
-    }
-    const campaign = await campaignService.createCampaign({
-      name: subject.trim(),
-      message: message.trim(),
-      templateName: templateName.trim(),
-      templateParameters: templateParameters.map((value) => String(value)),
-      audienceTags: tagsByAudience[targetGroup],
-      createdBy: req.staff.email || req.staff.sub || 'staff',
+    const result = await require('../services/staffCampaignService').sendCampaign({
+      ...(req.body || {}),
+      channels: req.body?.channels ||
+        (req.body?.templateName ? ['whatsapp'] : undefined),
+      createdBy: req.staff?.email || req.staff?.sub || 'staff',
     });
-    try {
-      const queue = await campaignService.queueCampaign(campaign._id.toString());
-      const launch = await campaignService.launchCampaign(campaign._id.toString());
-      return res.status(200).json({ success: true, data: { campaignId: campaign._id, status: launch.status, queued: queue.contactsQueued } });
-    } catch (error) {
-      await campaignService.deleteCampaign(campaign._id.toString()).catch(() => {});
-      throw error;
-    }
+    return res.status(result.success ? 200 : 503).json({
+      success: result.success,
+      data: result,
+      ...(result.success ? {} : { error: 'No campaign channel completed successfully.' }),
+    });
   } catch (error) {
-    return res.status(503).json({ success: false, error: error.message });
+    return res.status(400).json({ success: false, error: error.message });
   }
 }
 

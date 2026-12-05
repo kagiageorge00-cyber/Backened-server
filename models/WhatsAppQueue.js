@@ -12,6 +12,8 @@ const whatsappQueueSchema = new mongoose.Schema({
   messageType: { type: String, enum: ['text', 'template', 'media'], default: 'text' },
   templateName: { type: String, default: '' },
   templateParams: [{ type: String }],
+  imageUrl: { type: String, default: '' },
+  buttonUrlParameter: { type: String, default: '' },
   mediaUrl: { type: String, default: '' },
   mediaType: { type: String, enum: ['image', 'video', 'document', 'audio'], default: '' },
   

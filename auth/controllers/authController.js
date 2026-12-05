@@ -7,13 +7,71 @@ const CandidateModel = require('../../models/candidate');
 const VerificationTokenModel = require('../../models/BlissVerificationToken');
 const LoginHistoryModel = require('../../models/LoginHistory');
 const WhatsAppOptOutModel = require('../../models/WhatsAppOptOut');
+const WhatsAppContactModel = require('../../models/WhatsAppContact');
+const PushTokenModel = require('../../models/PushToken');
 const CustomerAuthSession = require('../../models/CustomerAuthSession');
 const whatsappCloudService = require('../../services/whatsappCloudService');
 const whatsappContactService = require('../../services/whatsappContactService');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+const { BACKEND_URL } = require('../../config');
 const { CUSTOMER_TERMS_VERSION } = require('../policyVersions');
 
 const authRepository = new AuthRepository();
+
+function getMarketingJwtSecret() {
+  if (process.env.BLISS_JWT_SECRET) return process.env.BLISS_JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('BLISS_JWT_SECRET must be configured to process campaign unsubscribes.');
+  }
+  return 'bliss-auth-secret';
+}
+
+async function unsubscribeMarketing(req, res) {
+  try {
+    const token = String(req.query.token || '');
+    if (!token) {
+      return res.status(400).send('This unsubscribe link is invalid or has expired.');
+    }
+    const payload = jwt.verify(token, getMarketingJwtSecret());
+    if (payload.purpose !== 'marketing-unsubscribe' || !payload.sub) {
+      return res.status(400).send('This unsubscribe link is invalid or has expired.');
+    }
+
+    const user = await UserModel.findOne({ blissId: payload.sub });
+    if (!user) {
+      return res.status(404).send('The Bliss Connect account for this link was not found.');
+    }
+
+    await Promise.all([
+      ...(user.whatsapp ? [WhatsAppContactModel.updateMany(
+        { phoneNumber: user.whatsapp },
+        { $set: { marketingOptIn: false, marketingOptInAt: null } },
+      )] : []),
+      PushTokenModel.updateMany(
+        { userId: user.blissId },
+        { $set: { marketingOptIn: false, marketingOptInAt: null } },
+      ),
+    ]);
+
+    user.marketingConsent = false;
+    user.marketingConsentAt = null;
+    await user.save();
+
+    return res.type('html').send(
+      '<!doctype html><html><head><meta charset="utf-8"><title>Unsubscribed</title></head>' +
+      '<body style="font-family:Arial,sans-serif;max-width:560px;margin:64px auto;padding:24px;color:#17342d">' +
+      '<h1>You are unsubscribed</h1><p>You will no longer receive Bliss Connect marketing campaigns.</p>' +
+      `<p><a href="${BACKEND_URL}">Return to Bliss Connect</a></p></body></html>`,
+    );
+  } catch (error) {
+    if (error.name === 'TokenExpiredError' || error.name === 'JsonWebTokenError') {
+      return res.status(400).send('This unsubscribe link is invalid or has expired.');
+    }
+    logger.error('Marketing unsubscribe failed', { error: error.message });
+    return res.status(500).send('We could not update your preferences. Please try again later.');
+  }
+}
 
 function buildUserPayload(user) {
   const services = Array.isArray(user.services) ? user.services : [];
@@ -691,4 +749,5 @@ module.exports = {
   resetPassword,
   refresh,
   logout,
+  unsubscribeMarketing,
 };

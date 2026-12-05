@@ -2,13 +2,16 @@ const mongoose = require('mongoose');
 
 const officeVisitBookingSchema = new mongoose.Schema(
   {
+    userId: String,
     fullName: String,
     phone: String,
     email: String,
+    department: String,
     preferredDate: String,
     preferredTime: String,
     purpose: String,
     createdAt: String,
+    lastReminderDate: String,
     status: {
       type: String,
       default: 'pending',

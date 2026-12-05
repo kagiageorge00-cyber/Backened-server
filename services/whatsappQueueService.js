@@ -8,6 +8,7 @@ const { Worker, Queue } = require('bullmq');
 const Redis = require('ioredis');
 const WhatsAppQueue = require('../models/WhatsAppQueue');
 const WhatsAppCampaign = require('../models/WhatsAppCampaign');
+const WhatsAppContact = require('../models/WhatsAppContact');
 const WhatsAppMessageLog = require('../models/WhatsAppMessageLog');
 const whatsappCloudService = require('./whatsappCloudService');
 require('dotenv').config();
@@ -257,9 +258,16 @@ async function createWorkerIfNeeded() {
 
       // Check if contact is opted out
       const optedOutRecord = await require('../models/WhatsAppOptOut').findOne({ phoneNumber });
-      if (optedOutRecord) {
+      const contact = await WhatsAppContact.findById(queueRecord.contactId);
+      if (
+        optedOutRecord ||
+        !contact ||
+        contact.optedOut ||
+        contact.optedIn !== true ||
+        contact.marketingOptIn !== true
+      ) {
         queueRecord.status = 'skipped';
-        queueRecord.lastError = 'Contact is opted out';
+        queueRecord.lastError = 'Contact is no longer opted in to marketing';
         await queueRecord.save();
 
         // Log to message log
@@ -271,10 +279,10 @@ async function createWorkerIfNeeded() {
           messageType,
           content: message,
           status: 'skipped',
-          error: 'Contact is opted out',
+          error: 'Contact is no longer opted in to marketing',
         });
 
-        return { status: 'skipped', reason: 'opted_out' };
+        return { status: 'skipped', reason: 'marketing_consent_missing' };
       }
 
       // Send message via WhatsApp Cloud API
@@ -284,7 +292,12 @@ async function createWorkerIfNeeded() {
         sendResult = await whatsappCloudService.sendTemplateMessage(
           phoneNumber,
           templateName,
-          templateParams || []
+          templateParams || [],
+          'en',
+          {
+            imageUrl: queueRecord.imageUrl,
+            buttonUrlParameter: queueRecord.buttonUrlParameter,
+          },
         );
       } else if (messageType === 'text') {
         sendResult = await whatsappCloudService.sendTextMessage(phoneNumber, message);
